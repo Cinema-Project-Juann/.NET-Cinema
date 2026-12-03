@@ -16,10 +16,12 @@ public sealed class AuthService
     private readonly JwtService _jwt;
     private readonly LoginLockout _lockout;
     private readonly IConfiguration _cfg;
+    private readonly ILogger<AuthService> _log;
 
-    public AuthService(CinemaDbContext db, JwtService jwt, LoginLockout lockout, IConfiguration cfg)
+    public AuthService(CinemaDbContext db, JwtService jwt, LoginLockout lockout, IConfiguration cfg,
+        ILogger<AuthService> log)
     {
-        _db = db; _jwt = jwt; _lockout = lockout; _cfg = cfg;
+        _db = db; _jwt = jwt; _lockout = lockout; _cfg = cfg; _log = log;
     }
 
     public static UserResponse ToUser(User u)
@@ -51,6 +53,7 @@ public sealed class AuthService
             throw ApiException.Conflict("email already registered", "email_taken");
         }
         var u = await _db.Users.SingleAsync(x => x.Email == r.Email.Trim().ToLowerInvariant());
+        _log.LogInformation("Customer registered {UserId}", u.Id);
         return ToUser(u);
     }
 
@@ -65,16 +68,22 @@ public sealed class AuthService
             // Same-cost dummy verify so timing does not reveal account existence.
             BCrypt.Net.BCrypt.Verify(r.Password ?? "", DummyHash);
             _lockout.Fail(email, ip);
+            _log.LogWarning("Login failed: unknown account {Email} from {Ip}", LogMask.Email(email), ip);
             throw ApiException.Unauthorized("invalid email or password", "invalid_credentials");
         }
         if (!u.Active)
+        {
+            _log.LogWarning("Login refused: account {UserId} is locked (ip {Ip})", u.Id, ip);
             throw ApiException.Forbidden("account is locked", "account_locked");
+        }
         if (!BCrypt.Net.BCrypt.Verify(r.Password ?? "", u.Password))
         {
             _lockout.Fail(email, ip);
+            _log.LogWarning("Login failed: wrong password for {UserId} from {Ip}", u.Id, ip);
             throw ApiException.Unauthorized("invalid email or password", "invalid_credentials");
         }
         _lockout.Reset(email, ip);
+        _log.LogInformation("Login succeeded {UserId} ({Role}) from {Ip}", u.Id, u.Role, ip);
         var (access, refresh, exp, rid, rexp) = _jwt.GeneratePair(u.Id.ToString(), u.Email, u.Role);
         var now = DateTime.UtcNow;
         _db.RefreshTokens.Add(new RefreshToken
@@ -109,6 +118,8 @@ public sealed class AuthService
             await _db.RefreshTokens.Where(x => x.FamilyId == stored.FamilyId && x.RevokedAt == null)
                 .ExecuteUpdateAsync(x => x.SetProperty(t => t.RevokedAt, DateTime.UtcNow));
             await tx.CommitAsync();
+            _log.LogWarning("Refresh token replay detected for {UserId}; token family {FamilyId} revoked",
+                stored.UserId, stored.FamilyId);
             throw ApiException.Unauthorized("please log in again", "invalid_token");
         }
         var u = await _db.Users.SingleOrDefaultAsync(x => x.Id == uid && x.DeletedAt == null);
@@ -185,6 +196,7 @@ public sealed class AuthService
         var html = $"<html><body><p>Reset your password:</p><a href=\"{baseUrl}?token={token}\">Reset password</a></body></html>";
         await File.WriteAllTextAsync(
             Path.Combine(_cfg.GetValue("Mail:OutboxDir", "tmp/mail")!, $"reset-{u.Id}-{now:yyyyMMddHHmmss}.html"), html);
+        _log.LogInformation("Password reset link issued for {UserId}", u.Id);
     }
 
     public async Task ResetAsync(ResetPasswordRequest r)
@@ -197,7 +209,10 @@ public sealed class AuthService
         var row = await _db.PasswordResetTokens
             .SingleOrDefaultAsync(x => x.TokenHash == hash && x.UsedAt == null);
         if (row is null || row.ExpiresAt <= DateTime.UtcNow)
+        {
+            _log.LogWarning("Password reset attempted with an invalid or expired token");
             throw ApiException.BadRequest("invalid or expired token", "invalid_reset_token");
+        }
         var now = DateTime.UtcNow;
         row.UsedAt = now;
         var u = await _db.Users.SingleAsync(x => x.Id == row.UserId);
@@ -206,6 +221,7 @@ public sealed class AuthService
         await _db.RefreshTokens.Where(x => x.UserId == u.Id && x.RevokedAt == null)
             .ExecuteUpdateAsync(x => x.SetProperty(t => t.RevokedAt, now));
         await _db.SaveChangesAsync();
+        _log.LogInformation("Password reset completed for {UserId}; all sessions revoked", u.Id);
     }
 
     // ---- me ----
@@ -279,6 +295,7 @@ public sealed class AuthService
         await _db.RefreshTokens.Where(x => x.UserId == uid && x.RevokedAt == null)
             .ExecuteUpdateAsync(x => x.SetProperty(t => t.RevokedAt, now));
         await _db.SaveChangesAsync();
+        _log.LogInformation("Customer {UserId} deleted their account (anonymised)", uid);
     }
 
     public async Task<List<SessionResponse>> SessionsAsync(Guid uid, string? deviceId)

@@ -22,11 +22,14 @@ public sealed class PaymentService
     private readonly IConfiguration _cfg;
     private readonly IHttpClientFactory _http;
     private readonly IServiceScopeFactory _scopes;
+    private readonly ILogger<PaymentService> _log;
     public PaymentService(CinemaDbContext db, BookingService bookings,
-        SseHub sse, IConfiguration cfg, IHttpClientFactory http, IServiceScopeFactory scopes)
-    { _db = db; _bookings = bookings; _sse = sse; _cfg = cfg; _http = http; _scopes = scopes; }
+        SseHub sse, IConfiguration cfg, IHttpClientFactory http, IServiceScopeFactory scopes,
+        ILogger<PaymentService> log)
+    { _db = db; _bookings = bookings; _sse = sse; _cfg = cfg; _http = http; _scopes = scopes; _log = log; }
 
-    private string MockSecret => _cfg.GetValue("Payment:MockSecret", "dev-mock-secret-change-me")!;
+    private string MockSecret => _cfg["Payment:MockSecret"] is { Length: > 0 } s ? s
+        : throw new InvalidOperationException("Payment:MockSecret is not configured");
     private string BaseUrl => _cfg.GetValue("Payment:PublicBaseUrl", "http://localhost:5000")!.TrimEnd('/');
     private string FrontendUrl => _cfg.GetValue("Payment:ReturnRedirectUrl", "http://localhost:5173")!.TrimEnd('/');
 
@@ -81,6 +84,8 @@ public sealed class PaymentService
         _db.Payments.Add(p);
         await _db.SaveChangesAsync();
         MockTxns[txnRef] = new MockTxn(p.Id, b.Id, payable, "pending");
+        _log.LogInformation("Payment {PaymentId} created for booking {BookingId}: {Provider} {Amount} VND (ref {TxnRef})",
+            p.Id, b.Id, provider, payable, txnRef);
         return new PayResponse(p.Id, provider, txnRef, p.RedirectUrl!, p.ExpiresAt);
     }
 
@@ -91,9 +96,13 @@ public sealed class PaymentService
         if (provider != "mock") throw ApiException.NotFound("unknown provider", "unknown_provider");
         var expect = Sign(MockSecret, $"{txnRef}|{amount}|{status}");
         if (!CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(expect), Encoding.UTF8.GetBytes(sig)))
+        {
+            _log.LogWarning("Payment IPN rejected: invalid signature for {TxnRef}", txnRef);
             throw new ApiException(401, 97, "invalid signature", "bad_signature");
+        }
         var p = await _db.Payments.SingleOrDefaultAsync(x => x.Provider == provider && x.TxnRef == txnRef)
             ?? throw ApiException.NotFound("unknown transaction", "unknown_transaction");
+        _log.LogInformation("Payment IPN {TxnRef}: {Status} {Amount} VND", txnRef, status, amount);
         if (status == "failed")
         {
             if (p.Status == "pending")
@@ -226,6 +235,8 @@ public sealed class PaymentService
                 });
             await _db.SaveChangesAsync();
             await tx.CommitAsync();
+            _log.LogInformation("Booking {BookingId} confirmed: payment {PaymentId}, {Tickets} ticket(s) issued",
+                b.Id, p.Id, bs.Count);
             _sse.Broadcast(b.ShowtimeId.ToString(), "sold", bs.Select(x => x.ShowtimeSeatId).ToList());
             var emailBid = b.Id;
             _ = Task.Run(async () =>
@@ -236,7 +247,11 @@ public sealed class PaymentService
                     await scope.ServiceProvider.GetRequiredService<EmailService>()
                         .SendForBookingAsync(emailBid);
                 }
-                catch { /* the 2-minute job retries */ }
+                catch (Exception ex)
+                {
+                    // The 2-minute email job retries; keep a trace of the first failure.
+                    _log.LogWarning(ex, "Ticket email for booking {BookingId} failed; will retry", emailBid);
+                }
             });
             return;
         }
@@ -254,6 +269,8 @@ public sealed class PaymentService
         p.PaidAt = now; p.UpdatedAt = now;
         await _db.SaveChangesAsync();
         await tx.CommitAsync();
+        _log.LogWarning("Booking {BookingId} paid but tickets could not be issued ({Reason}); refunding payment {PaymentId}",
+            b.Id, fail, p.Id);
         _sse.Broadcast(b.ShowtimeId.ToString(), "available", keepIds);
         await TryRefundAsync(p.Id);
     }
@@ -266,6 +283,7 @@ public sealed class PaymentService
         p.Status = "refunded"; p.RefundedAt = DateTime.UtcNow; p.UpdatedAt = DateTime.UtcNow;
         p.RefundAttempts += 1;
         await _db.SaveChangesAsync();
+        _log.LogInformation("Payment {PaymentId} refunded ({Amount} VND)", p.Id, p.PaidAmount ?? p.Amount);
     }
 
     // ---- mock gateway helpers (used by MockGatewayController) ----

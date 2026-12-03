@@ -9,9 +9,11 @@ public sealed class LoginLockout
     private readonly int _max;
     private readonly TimeSpan _lockout;
     private readonly ConcurrentDictionary<string, (int Count, DateTime Until)> _m = new();
+    private readonly ILogger<LoginLockout> _log;
 
-    public LoginLockout(IConfiguration cfg)
+    public LoginLockout(IConfiguration cfg, ILogger<LoginLockout> log)
     {
+        _log = log;
         _max = cfg.GetValue("RateLimit:LoginMaxFailures", 5);
         _lockout = TimeSpan.FromMinutes(cfg.GetValue("RateLimit:LoginLockoutMinutes", 5));
     }
@@ -40,6 +42,9 @@ public sealed class LoginLockout
         var count = e.Count + 1;
         var until = count >= _max ? DateTime.UtcNow.Add(_lockout) : DateTime.MinValue;
         _m[k] = (count, until);
+        if (count == _max)
+            _log.LogWarning("Login locked for {Minutes} min after {Count} failures: {Email} from {Ip}",
+                _lockout.TotalMinutes, count, LogMask.Email(email), ip);
     }
 
     public void Reset(string email, string ip) => _m.TryRemove(Key(email, ip), out _);
