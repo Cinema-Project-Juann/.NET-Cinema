@@ -11,10 +11,12 @@ public sealed class SseHub
     private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, Channel<SseEvent>>> _rooms = new();
     private readonly ConcurrentDictionary<string, (string ShowId, DateTime Exp)> _tokens = new();
 
+    public static readonly TimeSpan TokenTtl = TimeSpan.FromSeconds(30);
+
     public string IssueToken(string showId)
     {
         var t = Guid.NewGuid().ToString("N");
-        _tokens[t] = (showId, DateTime.UtcNow.AddSeconds(30));
+        _tokens[t] = (showId, DateTime.UtcNow.Add(TokenTtl));
         return t;
     }
 
