@@ -6,7 +6,7 @@ How the Cinema system is tested, and the results of the last full run (2026-12-0
 | --- | --- | --- | --- | --- |
 | Unit | xUnit | `tests/Cinema.Api.Tests/Unit` | 26 cases (51 runs incl. data rows) | 51 / 51 passed |
 | Integration (real app + PostgreSQL) | xUnit + `WebApplicationFactory` | `tests/Cinema.Api.Tests/Integration` | 21 | 21 / 21 passed |
-| End-to-end UI (Razor console + React SPA) | Playwright | `frontend/e2e` | 19 tests | 18 / 19 in the full-suite run; the 19th (`all-flows`) passes alone (see note) |
+| End-to-end UI (Razor console + React SPA) | Playwright | `frontend/e2e` | 19 tests + 13 demo scenarios | 18 / 19 in the full-suite run; the 19th (`all-flows`) passes alone (see note) |
 | UI regression vs. previous version | Playwright screenshots + pixel diff | manual run | 17 screens | no unintended change |
 
 ## How to run
@@ -98,6 +98,36 @@ development database is never modified.
 | TC-E08 | `full-crawl.spec.ts` | every React and console route, no console errors | Pass |
 | TC-E09 | `client-admin-nav.spec.ts`, `hop-console.spec.ts`, `avatar-menu.spec.ts` | navigation from the React site to the console and back | Pass |
 | TC-E10 | `login-check.spec.ts`, `admin-react.spec.ts` | React login/register pages and React operator screens | Pass |
+
+### Demo scenarios (`demo-scenarios.spec.ts`, visible browser)
+
+Run with `demo.cmd` at the repo root (a menu by role and speed; it starts the backend and the SPA when
+they are down), or with `cd frontend && npx playwright test e2e/demo-scenarios.spec.ts [--grep @staff]`.
+Each scenario is tagged by role: `@flow`, `@customer`, `@admin`, `@staff`, `@security`. The browser
+window opens maximised and every step is slowed down (`DEMO_SLOWMO`, ms) so it can be watched.
+`DEMO_HEADLESS=1` runs it without a window.
+Each test makes its own accounts and picks a showtime that still has free seats, so it does not depend
+on earlier runs. Last run (2026-12-03): 13 / 13 passed, both headed and headless.
+
+| ID | Scenario | Expected | Result |
+| --- | --- | --- | --- |
+| TC-E22 | End-to-end business flow, two windows (admin + customer): admin creates a movie (MVC form, "showing") and a showtime; the customer finds it on the website, picks day and time, books 2 seats and pays; admin finds the order in Bookings; the counter looks it up and hands the tickets over | movie and showtime saved; booking `confirmed`; order listed with the movie title; `collected_at` set; demo showtime cancelled afterwards | Pass |
+| TC-E11 | Customer books 2 seats and pays (mock gateway "Pay now") | booking `confirmed`, 2 tickets, ticket page shown | Pass |
+| TC-E12 | Realtime: customer A holds seats while customer B has the same seat map open | B's seats become disabled without reload; enabled again after A cancels | Pass |
+| TC-E13 | Two customers hold the same seat at the same instant | exactly one 201, one 409 | Pass |
+| TC-E14 | Same hold sent twice with one `idempotency_key` | same booking id both times | Pass |
+| TC-E15 | Card declined at the gateway | booking not confirmed (stays `pending`, seats kept) | Pass |
+| TC-E16 | Movie management (MVC): empty form, create, edit, delete | field errors re-rendered; saved / deleted toasts | Pass |
+| TC-E17 | Showtimes tab order | start times ascending (nearest first) | Pass |
+| TC-E18 | Attach / detach a discount code on a campaign | code appears, then disappears | Pass |
+| TC-E23 | Counter staff: a customer has paid online; staff signs in to the console, opens `/admin/users` directly, then looks the order up at the counter and hands the ticket over | menu shows Counter but not Users; `/admin/users` redirects to `/account/denied`; the order gets `collected_at` | Pass |
+| TC-E19 | Customer account on the console login | stays on the login page; `/admin/users` redirects to login | Pass |
+| TC-E20 | Five wrong passwords, then a sixth attempt | "invalid email or password" ×5, then "locked" | Pass |
+| TC-E21 | Cookie-only API write without / with `X-CSRF-TOKEN` | 403 `csrf_failed` / 400 validation | Pass |
+
+TC-E12 found a real defect: the event stream sent `seats: ["<id>", …]` while the React seat map expects
+`seats: [{ id, status }]` (and a first `connected` frame), so other customers' screens never updated.
+`SseController` now sends the same frames as the original service.
 
 Note: `all-flows.spec.ts` passed in 3 of 5 runs (always when run alone or after the console specs; it
 failed twice inside the full suite at `expect(avail.length).toBe(2)`). The spec always books the first
