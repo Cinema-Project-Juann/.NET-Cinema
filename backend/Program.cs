@@ -11,12 +11,28 @@ using Microsoft.IdentityModel.Tokens;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// EF Core maps the existing Go-migrated schema; it never manages schema.
+// Structured logs: one line per event with a timestamp (stdout -> `docker logs`).
+// Business events (logins, lockouts, bookings, payments, admin changes) are logged
+// by the services; every API write is also stored in audit_logs by AuditFilter.
+builder.Logging.AddSimpleConsole(o =>
+{
+    o.SingleLine = true;
+    o.TimestampFormat = "yyyy-MM-dd HH:mm:ss ";
+});
+
+// Secrets come from env vars / user-secrets, never from appsettings.json in git.
+// EF design-time tooling (`dotnet ef migrations add`) runs Program without them.
+if (!EF.IsDesignTime)
+    StartupChecks.RequireSecrets(builder.Configuration);
+
+// EF Core Code-First: the schema is owned by the migrations in /Migrations
+// (applied on startup below, or with `dotnet ef database update`).
 builder.Services.AddDbContext<CinemaDbContext>(o => o.UseNpgsql(
     builder.Configuration.GetConnectionString("CinemaDb"),
-    npg => npg.MigrationsHistoryTable("__ef_not_used")));
+    npg => npg.MigrationsHistoryTable(CinemaDbContext.MigrationsHistoryTable)));
 
 builder.Services.AddSingleton<JwtService>();
+builder.Services.AddSingleton<MediaStorage>();
 builder.Services.AddSingleton<LoginLockout>();
 builder.Services.AddScoped<AuthService>();
 builder.Services.AddScoped<CatalogService>();
@@ -48,6 +64,20 @@ builder.Services.AddControllersWithViews(o =>
     o.JsonSerializerOptions.DictionaryKeyPolicy = SnakeCaseNamingPolicy.Instance;
     o.JsonSerializerOptions.DefaultIgnoreCondition =
         System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull;
+}).ConfigureApiBehaviorOptions(o =>
+{
+    // Data-annotation failures use the same {code:40001, details} envelope as services.
+    o.InvalidModelStateResponseFactory = ValidationResponse.Create;
+});
+
+// CSRF: MVC forms post a hidden __RequestVerificationToken; Razor Ajax sends the
+// same token in X-CSRF-TOKEN (see CookieApiCsrfMiddleware).
+builder.Services.AddAntiforgery(o =>
+{
+    o.HeaderName = CookieApiCsrfMiddleware.HeaderName;
+    o.Cookie.Name = "cinema.csrf";
+    o.Cookie.HttpOnly = true;
+    o.Cookie.SameSite = SameSiteMode.Strict;
 });
 
 // JWT access tokens (HS256, claims uid/email/role/typ) — same format as Go.
@@ -100,8 +130,10 @@ builder.Services.AddAuthentication().AddCookie("Web", o =>
         o.LoginPath = "/account/login";
         o.LogoutPath = "/account/logout";
         o.AccessDeniedPath = "/account/denied";
-        o.Cookie.Name = "cinema.web";
+        o.Cookie.Name = WebAuth.CookieName;
         o.Cookie.HttpOnly = true;
+        o.Cookie.SameSite = SameSiteMode.Lax;
+        o.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
         o.SlidingExpiration = true;
         o.ExpireTimeSpan = TimeSpan.FromHours(12);
     });
@@ -183,39 +215,21 @@ builder.Services.AddSwaggerGen(c =>
 
 var app = builder.Build();
 
-// Auto-apply pending EF Core migrations on startup and seed initial data if empty
+// Apply pending EF Core migrations on startup, then seed demo data into an empty DB.
+// A database that cannot be migrated is fatal: starting anyway would only turn
+// every request into a 500 later, so log it as critical and stop.
 using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<CinemaDbContext>();
     var logger = scope.ServiceProvider.GetRequiredService<ILogger<Program>>();
     try
     {
-        if (db.Database.GetPendingMigrations().Any())
-        {
-            logger.LogInformation("Applying pending EF Core migrations...");
-            db.Database.Migrate();
-            logger.LogInformation("EF Core migrations applied successfully.");
-        }
-
-        // Seed initial data if database is empty
-        if (!db.Users.Any())
-        {
-            var seedDir = Path.Combine(app.Environment.ContentRootPath, "database", "seed");
-            if (Directory.Exists(seedDir))
-            {
-                logger.LogInformation("Seeding initial data from {Path}...", seedDir);
-                foreach (var file in Directory.GetFiles(seedDir, "*.sql").OrderBy(f => f))
-                {
-                    var sql = File.ReadAllText(file);
-                    db.Database.ExecuteSqlRaw(sql);
-                }
-                logger.LogInformation("Database seeded successfully.");
-            }
-        }
+        DatabaseSetup.MigrateAndSeed(db, app.Environment.ContentRootPath, logger);
     }
     catch (Exception ex)
     {
-        logger.LogWarning("Automatic migration/seed check note: {Message}", ex.Message);
+        logger.LogCritical(ex, "Database migration/seed failed; the application will stop");
+        throw;
     }
 }
 
@@ -225,6 +239,7 @@ app.UseCors();
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseMiddleware<AccountStatusMiddleware>();
+app.UseMiddleware<CookieApiCsrfMiddleware>();
 app.UseAuthorization();
 
 // Enable Swagger in dev or when requested
@@ -239,3 +254,6 @@ app.MapControllers(); // attribute routes: /api/v1/* JSON + MVC actions
 app.MapControllerRoute("default", "{controller=Home}/{action=Index}/{id?}");
 
 app.Run();
+
+// Exposed so tests/Cinema.Api.Tests can host the app with WebApplicationFactory<Program>.
+public partial class Program;
