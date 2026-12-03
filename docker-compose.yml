@@ -6,16 +6,17 @@ services:
     container_name: cinema-postgres
     restart: unless-stopped
     environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
-      POSTGRES_DB: cinema
+      # Secrets come from .env (git-ignored). Copy .env.example -> .env first.
+      POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-cinema}
       TZ: Asia/Ho_Chi_Minh
     ports:
       - "5433:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d cinema"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -30,7 +31,10 @@ services:
       postgres:
         condition: service_healthy
     environment:
-      ConnectionStrings__CinemaDb: "Host=postgres;Port=5432;Database=cinema;Username=postgres;Password=postgres"
+      ConnectionStrings__CinemaDb: "Host=postgres;Port=5432;Database=${POSTGRES_DB:-cinema};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}"
+      Jwt__AccessSecret: ${JWT_ACCESS_SECRET:?set JWT_ACCESS_SECRET in .env}
+      Jwt__RefreshSecret: ${JWT_REFRESH_SECRET:?set JWT_REFRESH_SECRET in .env}
+      Payment__MockSecret: ${PAYMENT_MOCK_SECRET:?set PAYMENT_MOCK_SECRET in .env}
       ASPNETCORE_HTTP_PORTS: "8080"
       ASPNETCORE_ENVIRONMENT: "Development"
       Payment__PublicBaseUrl: "http://localhost:5000"
