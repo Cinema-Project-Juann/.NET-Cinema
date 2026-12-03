@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Cinema.Api.Models;
 
 // Catalog: movies / halls / seats / showtimes / showtime_seats (000002_catalog)
@@ -20,6 +22,9 @@ public sealed class Movie
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
     public DateTime? DeletedAt { get; set; }
+
+    // Navigation properties (relationships configured in CinemaDbContext).
+    [JsonIgnore] public ICollection<Showtime> Showtimes { get; set; } = new List<Showtime>();
 }
 
 public sealed class Hall
@@ -34,6 +39,10 @@ public sealed class Hall
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
     public DateTime? DeletedAt { get; set; }
+
+    // Navigation properties (relationships configured in CinemaDbContext).
+    [JsonIgnore] public ICollection<Seat> Seats { get; set; } = new List<Seat>();
+    [JsonIgnore] public ICollection<Showtime> Showtimes { get; set; } = new List<Showtime>();
 }
 
 public sealed class Seat
@@ -48,6 +57,9 @@ public sealed class Seat
     public short ColSpan { get; set; } = 1;
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
+
+    // Navigation properties (relationships configured in CinemaDbContext).
+    [JsonIgnore] public Hall? Hall { get; set; }
 }
 
 public sealed class Showtime
@@ -61,6 +73,12 @@ public sealed class Showtime
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
     public DateTime? DeletedAt { get; set; }
+
+    // Navigation properties (relationships configured in CinemaDbContext).
+    [JsonIgnore] public Movie? Movie { get; set; }
+    [JsonIgnore] public Hall? Hall { get; set; }
+    [JsonIgnore] public ICollection<ShowtimeSeat> ShowtimeSeats { get; set; } = new List<ShowtimeSeat>();
+    [JsonIgnore] public ICollection<Booking> Bookings { get; set; } = new List<Booking>();
 }
 
 public sealed class ShowtimeSeat
@@ -74,6 +92,10 @@ public sealed class ShowtimeSeat
     public long Version { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
+
+    // Navigation properties (relationships configured in CinemaDbContext).
+    [JsonIgnore] public Showtime? Showtime { get; set; }
+    [JsonIgnore] public Seat? Seat { get; set; }
 }
 
 public sealed class SeatBasePrice

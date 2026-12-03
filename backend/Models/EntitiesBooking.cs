@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Cinema.Api.Models;
 
 // Booking + payment (000003_booking_payment, 000012_booking_collect).
@@ -26,6 +28,14 @@ public sealed class Booking
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
     public DateTime? CollectedAt { get; set; }
+
+    // Navigation properties (relationships configured in CinemaDbContext).
+    [JsonIgnore] public User? User { get; set; }
+    [JsonIgnore] public Showtime? Showtime { get; set; }
+    [JsonIgnore] public DiscountCode? DiscountCode { get; set; }
+    [JsonIgnore] public ICollection<BookingSeat> BookingSeats { get; set; } = new List<BookingSeat>();
+    [JsonIgnore] public ICollection<Ticket> Tickets { get; set; } = new List<Ticket>();
+    [JsonIgnore] public ICollection<Payment> Payments { get; set; } = new List<Payment>();
 }
 
 public sealed class BookingSeat
@@ -37,6 +47,9 @@ public sealed class BookingSeat
     public long Price { get; set; }
     public long HoldVersion { get; set; }
     public DateTime CreatedAt { get; set; }
+
+    // Navigation properties (relationships configured in CinemaDbContext).
+    [JsonIgnore] public Booking? Booking { get; set; }
 }
 
 public sealed class Ticket
@@ -49,6 +62,9 @@ public sealed class Ticket
     public string Status { get; set; } = "issued";
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
+
+    // Navigation properties (relationships configured in CinemaDbContext).
+    [JsonIgnore] public Booking? Booking { get; set; }
 }
 
 public sealed class Payment
@@ -73,4 +89,7 @@ public sealed class Payment
     public string? LastError { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
+
+    // Navigation properties (relationships configured in CinemaDbContext).
+    [JsonIgnore] public Booking? Booking { get; set; }
 }

@@ -6,6 +6,8 @@ namespace Cinema.Api.Data;
 // Entity Framework Core database context for Cinema API with Code-First migrations.
 public sealed class CinemaDbContext : DbContext
 {
+    public const string MigrationsHistoryTable = "__EFMigrationsHistory";
+
     public CinemaDbContext(DbContextOptions<CinemaDbContext> options) : base(options) { }
 
     public DbSet<User> Users => Set<User>();
@@ -108,6 +110,81 @@ public sealed class CinemaDbContext : DbContext
         b.Entity<AuditLog>().Property(x => x.BeforeJson).HasColumnType("jsonb");
         b.Entity<AuditLog>().Property(x => x.AfterJson).HasColumnType("jsonb");
         b.Entity<DailyAggregate>().Property(x => x.Breakdown).HasColumnType("jsonb");
+
+        ConfigureRelationships(b);
+    }
+
+    // Foreign keys + navigation properties. Business rows are soft-deleted
+    // (deleted_at), so parents use Restrict: a hard delete of a referenced row is
+    // a bug and must fail instead of silently cascading. Pure child/link rows
+    // (seats of a hall, items of an order, campaign links) cascade with their parent.
+    //
+    // booking_seats/tickets -> showtime_seats intentionally has no FK: hall layout
+    // edits regenerate showtime_seats while expired orders keep their snapshot
+    // (seat type + price), guarded in HallService/ShowService.
+    private static void ConfigureRelationships(ModelBuilder b)
+    {
+        // ---- auth ----
+        b.Entity<RefreshToken>().HasOne(x => x.User).WithMany(u => u.RefreshTokens)
+            .HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<PasswordResetToken>().HasOne(x => x.User).WithMany()
+            .HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<NotificationPreference>().HasOne(x => x.User).WithMany()
+            .HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+
+        // ---- catalog ----
+        b.Entity<Seat>().HasOne(x => x.Hall).WithMany(h => h.Seats)
+            .HasForeignKey(x => x.HallId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<Showtime>().HasOne(x => x.Movie).WithMany(m => m.Showtimes)
+            .HasForeignKey(x => x.MovieId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<Showtime>().HasOne(x => x.Hall).WithMany(h => h.Showtimes)
+            .HasForeignKey(x => x.HallId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<ShowtimeSeat>().HasOne(x => x.Showtime).WithMany(s => s.ShowtimeSeats)
+            .HasForeignKey(x => x.ShowtimeId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<ShowtimeSeat>().HasOne(x => x.Seat).WithMany()
+            .HasForeignKey(x => x.SeatId).OnDelete(DeleteBehavior.Restrict);
+
+        // ---- booking & payment ----
+        b.Entity<Booking>().HasOne(x => x.User).WithMany(u => u.Bookings)
+            .HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<Booking>().HasOne(x => x.Showtime).WithMany(s => s.Bookings)
+            .HasForeignKey(x => x.ShowtimeId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<Booking>().HasOne(x => x.DiscountCode).WithMany()
+            .HasForeignKey(x => x.DiscountCodeId).OnDelete(DeleteBehavior.SetNull);
+        b.Entity<BookingSeat>().HasOne(x => x.Booking).WithMany(o => o.BookingSeats)
+            .HasForeignKey(x => x.BookingId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<Ticket>().HasOne(x => x.Booking).WithMany(o => o.Tickets)
+            .HasForeignKey(x => x.BookingId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<Payment>().HasOne(x => x.Booking).WithMany(o => o.Payments)
+            .HasForeignKey(x => x.BookingId).OnDelete(DeleteBehavior.Restrict);
+
+        // ---- concessions ----
+        b.Entity<ComboOrder>().HasOne(x => x.User).WithMany()
+            .HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<ComboOrder>().HasOne(x => x.Booking).WithMany()
+            .HasForeignKey(x => x.BookingId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<ComboOrderItem>().HasOne(x => x.ComboOrder).WithMany(o => o.Items)
+            .HasForeignKey(x => x.ComboOrderId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<ComboOrderItem>().HasOne(x => x.Combo).WithMany()
+            .HasForeignKey(x => x.ComboId).OnDelete(DeleteBehavior.Restrict);
+
+        // ---- content & promotions ----
+        b.Entity<Article>().HasOne(x => x.Author).WithMany()
+            .HasForeignKey(x => x.AuthorId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<DiscountCode>().HasOne(x => x.Campaign).WithMany(c => c.DiscountCodes)
+            .HasForeignKey(x => x.CampaignId).OnDelete(DeleteBehavior.SetNull);
+        b.Entity<CampaignCombo>().HasOne(x => x.Campaign).WithMany(c => c.CampaignCombos)
+            .HasForeignKey(x => x.CampaignId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<CampaignCombo>().HasOne(x => x.Combo).WithMany()
+            .HasForeignKey(x => x.ComboId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<CampaignArticle>().HasOne(x => x.Campaign).WithMany(c => c.CampaignArticles)
+            .HasForeignKey(x => x.CampaignId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<CampaignArticle>().HasOne(x => x.Article).WithMany()
+            .HasForeignKey(x => x.ArticleId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<DiscountRedemption>().HasOne(x => x.User).WithMany()
+            .HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<DiscountRedemption>().HasOne(x => x.DiscountCode).WithMany()
+            .HasForeignKey(x => x.DiscountCodeId).OnDelete(DeleteBehavior.Restrict);
     }
 
     private static void GuidKey<T>(ModelBuilder b, string table) where T : class

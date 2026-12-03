@@ -83,6 +83,8 @@ namespace Cinema.Api.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("AuthorId");
+
                     b.HasIndex("Slug")
                         .IsUnique()
                         .HasFilter("deleted_at IS NULL");
@@ -304,6 +306,8 @@ namespace Cinema.Api.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("DiscountCodeId");
+
                     b.HasIndex("IdempotencyKey")
                         .IsUnique()
                         .HasFilter("status = 'pending' AND idempotency_key IS NOT NULL");
@@ -311,6 +315,8 @@ namespace Cinema.Api.Migrations
                     b.HasIndex("PaymentId")
                         .IsUnique()
                         .HasFilter("payment_id IS NOT NULL");
+
+                    b.HasIndex("ShowtimeId");
 
                     b.HasIndex("UserId", "ShowtimeId")
                         .IsUnique()
@@ -414,6 +420,8 @@ namespace Cinema.Api.Migrations
 
                     b.HasKey("CampaignId", "ArticleId");
 
+                    b.HasIndex("ArticleId");
+
                     b.ToTable("campaign_articles", (string)null);
                 });
 
@@ -432,6 +440,8 @@ namespace Cinema.Api.Migrations
                         .HasColumnName("promo_price");
 
                     b.HasKey("CampaignId", "ComboId");
+
+                    b.HasIndex("ComboId");
 
                     b.ToTable("campaign_combos", (string)null);
                 });
@@ -482,6 +492,10 @@ namespace Cinema.Api.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("BookingId");
+
+                    b.HasIndex("UserId");
+
                     b.ToTable("combo_orders", (string)null);
                 });
 
@@ -517,6 +531,10 @@ namespace Cinema.Api.Migrations
                         .HasColumnName("unit_price");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("ComboId");
+
+                    b.HasIndex("ComboOrderId");
 
                     b.ToTable("combo_order_items", (string)null);
                 });
@@ -686,6 +704,8 @@ namespace Cinema.Api.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("CampaignId");
+
                     b.HasIndex("Code")
                         .IsUnique()
                         .HasFilter("deleted_at IS NULL");
@@ -712,6 +732,8 @@ namespace Cinema.Api.Migrations
                         .HasColumnName("user_id");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("DiscountCodeId");
 
                     b.HasIndex("UserId", "DiscountCodeId")
                         .IsUnique();
@@ -917,6 +939,8 @@ namespace Cinema.Api.Migrations
                     b.HasIndex("TokenHash")
                         .IsUnique();
 
+                    b.HasIndex("UserId");
+
                     b.ToTable("password_reset_tokens", (string)null);
                 });
 
@@ -1120,6 +1144,8 @@ namespace Cinema.Api.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("UserId");
+
                     b.ToTable("refresh_tokens", (string)null);
                 });
 
@@ -1235,6 +1261,10 @@ namespace Cinema.Api.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("HallId");
+
+                    b.HasIndex("MovieId");
+
                     b.ToTable("showtimes", (string)null);
                 });
 
@@ -1279,6 +1309,8 @@ namespace Cinema.Api.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("SeatId");
+
                     b.HasIndex("ShowtimeId", "SeatId")
                         .IsUnique();
 
@@ -1322,6 +1354,8 @@ namespace Cinema.Api.Migrations
                         .HasColumnName("updated_at");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("BookingId");
 
                     b.HasIndex("Code")
                         .IsUnique();
@@ -1389,6 +1423,309 @@ namespace Cinema.Api.Migrations
                         .HasFilter("deleted_at IS NULL");
 
                     b.ToTable("users", (string)null);
+                });
+
+            modelBuilder.Entity("Cinema.Api.Models.Article", b =>
+                {
+                    b.HasOne("Cinema.Api.Models.User", "Author")
+                        .WithMany()
+                        .HasForeignKey("AuthorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Author");
+                });
+
+            modelBuilder.Entity("Cinema.Api.Models.Booking", b =>
+                {
+                    b.HasOne("Cinema.Api.Models.DiscountCode", "DiscountCode")
+                        .WithMany()
+                        .HasForeignKey("DiscountCodeId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Cinema.Api.Models.Showtime", "Showtime")
+                        .WithMany("Bookings")
+                        .HasForeignKey("ShowtimeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Cinema.Api.Models.User", "User")
+                        .WithMany("Bookings")
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("DiscountCode");
+
+                    b.Navigation("Showtime");
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("Cinema.Api.Models.BookingSeat", b =>
+                {
+                    b.HasOne("Cinema.Api.Models.Booking", "Booking")
+                        .WithMany("BookingSeats")
+                        .HasForeignKey("BookingId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Booking");
+                });
+
+            modelBuilder.Entity("Cinema.Api.Models.CampaignArticle", b =>
+                {
+                    b.HasOne("Cinema.Api.Models.Article", "Article")
+                        .WithMany()
+                        .HasForeignKey("ArticleId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Cinema.Api.Models.Campaign", "Campaign")
+                        .WithMany("CampaignArticles")
+                        .HasForeignKey("CampaignId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Article");
+
+                    b.Navigation("Campaign");
+                });
+
+            modelBuilder.Entity("Cinema.Api.Models.CampaignCombo", b =>
+                {
+                    b.HasOne("Cinema.Api.Models.Campaign", "Campaign")
+                        .WithMany("CampaignCombos")
+                        .HasForeignKey("CampaignId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Cinema.Api.Models.ConcessionItem", "Combo")
+                        .WithMany()
+                        .HasForeignKey("ComboId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Campaign");
+
+                    b.Navigation("Combo");
+                });
+
+            modelBuilder.Entity("Cinema.Api.Models.ComboOrder", b =>
+                {
+                    b.HasOne("Cinema.Api.Models.Booking", "Booking")
+                        .WithMany()
+                        .HasForeignKey("BookingId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Cinema.Api.Models.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Booking");
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("Cinema.Api.Models.ComboOrderItem", b =>
+                {
+                    b.HasOne("Cinema.Api.Models.ConcessionItem", "Combo")
+                        .WithMany()
+                        .HasForeignKey("ComboId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Cinema.Api.Models.ComboOrder", "ComboOrder")
+                        .WithMany("Items")
+                        .HasForeignKey("ComboOrderId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Combo");
+
+                    b.Navigation("ComboOrder");
+                });
+
+            modelBuilder.Entity("Cinema.Api.Models.DiscountCode", b =>
+                {
+                    b.HasOne("Cinema.Api.Models.Campaign", "Campaign")
+                        .WithMany("DiscountCodes")
+                        .HasForeignKey("CampaignId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("Campaign");
+                });
+
+            modelBuilder.Entity("Cinema.Api.Models.DiscountRedemption", b =>
+                {
+                    b.HasOne("Cinema.Api.Models.DiscountCode", "DiscountCode")
+                        .WithMany()
+                        .HasForeignKey("DiscountCodeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Cinema.Api.Models.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("DiscountCode");
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("Cinema.Api.Models.NotificationPreference", b =>
+                {
+                    b.HasOne("Cinema.Api.Models.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("Cinema.Api.Models.PasswordResetToken", b =>
+                {
+                    b.HasOne("Cinema.Api.Models.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("Cinema.Api.Models.Payment", b =>
+                {
+                    b.HasOne("Cinema.Api.Models.Booking", "Booking")
+                        .WithMany("Payments")
+                        .HasForeignKey("BookingId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Booking");
+                });
+
+            modelBuilder.Entity("Cinema.Api.Models.RefreshToken", b =>
+                {
+                    b.HasOne("Cinema.Api.Models.User", "User")
+                        .WithMany("RefreshTokens")
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("Cinema.Api.Models.Seat", b =>
+                {
+                    b.HasOne("Cinema.Api.Models.Hall", "Hall")
+                        .WithMany("Seats")
+                        .HasForeignKey("HallId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Hall");
+                });
+
+            modelBuilder.Entity("Cinema.Api.Models.Showtime", b =>
+                {
+                    b.HasOne("Cinema.Api.Models.Hall", "Hall")
+                        .WithMany("Showtimes")
+                        .HasForeignKey("HallId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Cinema.Api.Models.Movie", "Movie")
+                        .WithMany("Showtimes")
+                        .HasForeignKey("MovieId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Hall");
+
+                    b.Navigation("Movie");
+                });
+
+            modelBuilder.Entity("Cinema.Api.Models.ShowtimeSeat", b =>
+                {
+                    b.HasOne("Cinema.Api.Models.Seat", "Seat")
+                        .WithMany()
+                        .HasForeignKey("SeatId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Cinema.Api.Models.Showtime", "Showtime")
+                        .WithMany("ShowtimeSeats")
+                        .HasForeignKey("ShowtimeId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Seat");
+
+                    b.Navigation("Showtime");
+                });
+
+            modelBuilder.Entity("Cinema.Api.Models.Ticket", b =>
+                {
+                    b.HasOne("Cinema.Api.Models.Booking", "Booking")
+                        .WithMany("Tickets")
+                        .HasForeignKey("BookingId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Booking");
+                });
+
+            modelBuilder.Entity("Cinema.Api.Models.Booking", b =>
+                {
+                    b.Navigation("BookingSeats");
+
+                    b.Navigation("Payments");
+
+                    b.Navigation("Tickets");
+                });
+
+            modelBuilder.Entity("Cinema.Api.Models.Campaign", b =>
+                {
+                    b.Navigation("CampaignArticles");
+
+                    b.Navigation("CampaignCombos");
+
+                    b.Navigation("DiscountCodes");
+                });
+
+            modelBuilder.Entity("Cinema.Api.Models.ComboOrder", b =>
+                {
+                    b.Navigation("Items");
+                });
+
+            modelBuilder.Entity("Cinema.Api.Models.Hall", b =>
+                {
+                    b.Navigation("Seats");
+
+                    b.Navigation("Showtimes");
+                });
+
+            modelBuilder.Entity("Cinema.Api.Models.Movie", b =>
+                {
+                    b.Navigation("Showtimes");
+                });
+
+            modelBuilder.Entity("Cinema.Api.Models.Showtime", b =>
+                {
+                    b.Navigation("Bookings");
+
+                    b.Navigation("ShowtimeSeats");
+                });
+
+            modelBuilder.Entity("Cinema.Api.Models.User", b =>
+                {
+                    b.Navigation("Bookings");
+
+                    b.Navigation("RefreshTokens");
                 });
 #pragma warning restore 612, 618
         }
