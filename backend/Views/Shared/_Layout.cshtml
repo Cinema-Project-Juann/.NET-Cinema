@@ -1,7 +1,10 @@
 @using System.Security.Claims
+@inject Microsoft.AspNetCore.Antiforgery.IAntiforgery Xsrf
 @{
     var hideNav = ViewData["HideNav"] is true;
-    var path = Context.Request.Path.Value?.ToLowerInvariant() ?? "/";
+    // NavPath: a page rendered from another route (e.g. /admin/movies/create shows the
+    // catalog with the form modal open) keeps its menu entry and breadcrumb.
+    var path = ((ViewData["NavPath"] as string) ?? Context.Request.Path.Value)?.ToLowerInvariant() ?? "/";
     var lang = Context.Request.Cookies["cp.lang"] == "en" ? "en" : "vi";
     var dict = lang == "en" ? Cinema.Api.Views.LangData.En : Cinema.Api.Views.LangData.Vi;
     string T(string k) => dict.TryGetValue(k, out var v) ? v : k;
@@ -44,6 +47,7 @@
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="csrf-token" content="@Xsrf.GetAndStoreTokens(Context).RequestToken" />
     <title>Cinema Project</title>
     <link rel="stylesheet" href="/css/site.css" />
 </head>
@@ -148,14 +152,17 @@ else
                         <span class="anticon">@Html.Raw(Icons.Get("User"))</span>@T("common.profile")
                     </a>
                     <div class="cp-dropdown-divider"></div>
-                    <a class="cp-dropdown-item" href="/account/logout" style="color:#E5625C">
-                        <span class="anticon">@Html.Raw(Icons.Get("Logout"))</span>@T("common.logout")
-                    </a>
+                    <form method="post" action="/account/logout" class="m-0">
+                        @Html.AntiForgeryToken()
+                        <button type="submit" class="cp-dropdown-item w-full text-left" style="color:#E5625C">
+                            <span class="anticon">@Html.Raw(Icons.Get("Logout"))</span>@T("common.logout")
+                        </button>
+                    </form>
                 </div>
             </div>
         </header>
         <main class="mx-4 mt-4 flex flex-1 flex-col">
-            <div class="cp-content-card flex-1">@RenderBody()</div>
+            <div class="cp-content-card flex-1"><partial name="_Flash" />@RenderBody()</div>
             <footer class="cp-footer">@T("common.appName") © @DateTime.UtcNow.Year</footer>
         </main>
     </div>

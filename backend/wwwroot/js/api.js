@@ -8,10 +8,22 @@ window.Api = window.Api || (function () {
 
   function token() { return sessionStorage.getItem('cinema.at'); }
 
+  // Antiforgery token rendered by _Layout; required by the server for
+  // cookie-authenticated POST/PUT/PATCH/DELETE (CSRF protection).
+  function csrf() {
+    const m = document.querySelector('meta[name="csrf-token"]');
+    return m ? m.getAttribute('content') : '';
+  }
+  function withCsrf(method, headers) {
+    if (method !== 'GET' && method !== 'HEAD') headers['X-CSRF-TOKEN'] = csrf();
+    return headers;
+  }
+
   async function req(method, path, body) {
     const headers = { 'Content-Type': 'application/json' };
     const t = token();
     if (t) headers['Authorization'] = 'Bearer ' + t;
+    withCsrf(method, headers);
     const res = await fetch(base + path, {
       method, credentials: 'same-origin', headers,
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -38,6 +50,7 @@ window.Api = window.Api || (function () {
     put: (p, b) => req('PUT', p, b),
     patch: (p, b) => req('PATCH', p, b),
     del: (p) => req('DELETE', p),
+    csrfHeaders: () => withCsrf('POST', {}),
     setToken: (t) => sessionStorage.setItem('cinema.at', t),
     clearToken: () => sessionStorage.removeItem('cinema.at'),
     esc: (s) => String(s ?? '').replace(/[&<>"']/g, (c) =>

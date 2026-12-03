@@ -720,7 +720,7 @@
     try {
       const form = new FormData();
       form.append('file', file);
-      const headers = {};
+      const headers = Api.csrfHeaders();
       const t = sessionStorage.getItem('cinema.at');
       if (t) headers['Authorization'] = 'Bearer ' + t;
       const res = await fetch('/api/v1/admin/uploads/poster', { method: 'POST', credentials: 'same-origin', headers, body: form });

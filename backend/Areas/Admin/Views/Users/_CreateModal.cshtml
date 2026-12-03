@@ -1,0 +1,61 @@
+@* Create operator account - strongly-typed MVC form (CreateUserViewModel) in the same
+   modal the users page always used. GET /admin/users/create opens it; POST validates
+   the data annotations on the server and re-renders it with errors, or redirects (PRG). *@
+@model CreateUserViewModel
+@{
+    const string listUrl = "/admin/users";
+    var formError = ViewData.ModelState[string.Empty]?.Errors.FirstOrDefault()?.ErrorMessage;
+}
+<div class="ant-modal-mask open" id="us_modal" data-close-href="@listUrl">
+    <form method="post" action="/admin/users/create" autocomplete="off" id="us_form" class="ant-modal" style="max-width:520px" novalidate>
+        @Html.AntiForgeryToken()
+        <div class="ant-modal-header">
+            <span class="ant-modal-title">@Html.T("user.createTitle")</span>
+            <a class="ant-modal-close" href="@listUrl" aria-label="Close"><span class="anticon">@Html.Raw(Icons.Get("Close"))</span></a>
+        </div>
+        <div class="ant-modal-body">
+            <div class="ant-alert ant-alert-info">
+                <span class="ant-alert-icon anticon">@Html.Raw(Icons.Get("InfoCircleFilled"))</span>
+                <div class="flex-1">@Html.T("user.createScopeNote")</div>
+            </div>
+            @if (formError != null)
+            {
+                <div class="ant-alert ant-alert-error mt-4" role="alert">
+                    <span class="ant-alert-icon anticon">@Html.Raw(Icons.Get("CloseCircleFilled"))</span>
+                    <div class="flex-1">@Html.T(formError)</div>
+                </div>
+            }
+            <div class="ant-form-item mb-0">
+                <label class="ant-form-item-label required" asp-for="Email">@Html.T("user.email")</label>
+                <input asp-for="Email" type="email" class="ant-input" autocomplete="off" maxlength="255" style="@Html.ErrorStyle("Email")" />
+                @Html.FieldError("Email")
+            </div>
+            <div class="ant-form-item mb-0 mt-5">
+                <label class="ant-form-item-label required" asp-for="FullName">@Html.T("user.fullName")</label>
+                <input asp-for="FullName" class="ant-input" maxlength="255" style="@Html.ErrorStyle("FullName")" />
+                @Html.FieldError("FullName")
+            </div>
+            <div class="ant-form-item mb-0 mt-5">
+                <label class="ant-form-item-label required" asp-for="Password">@Html.T("user.password")</label>
+                <div class="ant-input-affix">
+                    <input asp-for="Password" class="ant-input" autocomplete="new-password" style="@Html.ErrorStyle("Password")" />
+                    <span class="ant-input-suffix" id="us_pass_eye" data-toggle-password="Password" role="button" aria-label="Show password"><span class="anticon">@Html.Raw(Icons.Get("EyeInvisible"))</span></span>
+                </div>
+                @Html.FieldError("Password")
+                <div class="mt-1 text-xs text-[var(--text-3)]">@Html.T("user.passwordHint")</div>
+            </div>
+            <div class="ant-form-item mb-0 mt-5">
+                <label class="ant-form-item-label required" asp-for="Role">@Html.T("user.role")</label>
+                <select asp-for="Role" class="ant-input" style="@Html.ErrorStyle("Role")">
+                    <option value="staff" selected="@(Model.Role == "staff")">@Html.T("user.role_staff")</option>
+                    <option value="admin" selected="@(Model.Role == "admin")">@Html.T("user.role_admin")</option>
+                </select>
+                @Html.FieldError("Role")
+            </div>
+        </div>
+        <div class="ant-modal-footer">
+            <a class="ant-btn" href="@listUrl">@Html.T("common.cancel")</a>
+            <button type="submit" class="ant-btn ant-btn-primary" id="us_save">@Html.T("common.save")</button>
+        </div>
+    </form>
+</div>

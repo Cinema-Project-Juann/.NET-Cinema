@@ -264,5 +264,35 @@
 
   document.addEventListener('DOMContentLoaded', () => {
     initTabs(); initDropdowns(); initSwitches(); initCollapse(); initModals();
+    // Dismissible alerts (server flash messages, hints).
+    document.addEventListener('click', (e) => {
+      const x = e.target.closest('[data-close-alert]');
+      if (x) { const box = x.closest('.ant-alert'); if (box) box.remove(); }
+    });
+    // Password show/hide: <span data-toggle-password="inputId">.
+    document.addEventListener('click', (e) => {
+      const t = e.target.closest('[data-toggle-password]');
+      if (!t) return;
+      const input = document.getElementById(t.dataset.togglePassword);
+      if (!input) return;
+      const show = input.type === 'password';
+      input.type = show ? 'text' : 'password';
+      t.innerHTML = `<span class="anticon">${icon(show ? 'Eye' : 'EyeInvisible')}</span>`;
+    });
+    // Server-rendered modal (MVC create/edit form opened by its own URL): when it is
+    // closed (Esc, mask, X), put the list URL back so a reload does not reopen it.
+    document.querySelectorAll('.ant-modal-mask[data-close-href]').forEach((mask) => {
+      new MutationObserver(() => {
+        if (!mask.classList.contains('open')) history.replaceState(null, '', mask.dataset.closeHref);
+      }).observe(mask, { attributes: true, attributeFilter: ['class'] });
+    });
+    // <form data-confirm="..."> asks before submitting (delete, lock...).
+    document.addEventListener('submit', async (e) => {
+      const f = e.target;
+      if (!(f instanceof HTMLFormElement) || !f.dataset.confirm || f.dataset.confirmed) return;
+      e.preventDefault();
+      const ok = await confirmDialog({ title: f.dataset.confirm, okText: f.dataset.confirmOk || T('common.confirm'), danger: f.dataset.confirmDanger !== 'false' });
+      if (ok) { f.dataset.confirmed = '1'; f.requestSubmit ? f.requestSubmit(e.submitter || undefined) : f.submit(); }
+    });
   });
 })();

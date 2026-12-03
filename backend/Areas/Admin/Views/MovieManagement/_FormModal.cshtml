@@ -1,0 +1,126 @@
+@* Create / edit movie (MovieFormViewModel) - a real MVC form rendered on the server
+   inside the same modal the catalog page always used. GET /admin/movies/create and
+   /admin/movies/{id}/edit show the list with this modal open; POST binds the model,
+   validates the data annotations (+ CatalogService rules) and redirects (PRG), or
+   re-renders the modal with the errors under each field. *@
+@model MovieFormViewModel
+@{
+    var isEdit = Model.Id.HasValue;
+    var action = isEdit ? $"/admin/movies/{Model.Id}/edit" : "/admin/movies/create";
+    const string listUrl = "/admin/catalog?tab=movies";
+    string StatusLabel(string s) => Html.T("movie.status" + char.ToUpperInvariant(s[0]) + s[1..]);
+    var formError = ViewData.ModelState[string.Empty]?.Errors.FirstOrDefault()?.ErrorMessage;
+}
+<div class="ant-modal-mask open" id="mv_modal" data-close-href="@listUrl">
+    <form method="post" action="@action" enctype="multipart/form-data" id="mv_form" class="ant-modal" style="max-width:760px" novalidate>
+        @Html.AntiForgeryToken()
+        <div class="ant-modal-header">
+            <span class="ant-modal-title" id="mv_modal_title">@Html.T(isEdit ? "movie.editTitle" : "movie.createTitle")</span>
+            <a class="ant-modal-close" href="@listUrl" aria-label="Close">
+                <span class="anticon">@Html.Raw(Icons.Get("Close"))</span>
+            </a>
+        </div>
+        <div class="ant-modal-body">
+            @if (formError != null)
+            {
+                <div class="ant-alert ant-alert-error mb-4" role="alert" id="mv_form_error">
+                    <span class="ant-alert-icon anticon">@Html.Raw(Icons.Get("CloseCircleFilled"))</span>
+                    <div class="flex-1">@Html.T(formError)</div>
+                </div>
+            }
+            <div class="grid grid-cols-1 gap-x-4 gap-y-5 sm:grid-cols-2">
+                <div class="ant-form-item mb-0">
+                    <label class="ant-form-item-label required" asp-for="Title">@Html.T("movie.name")</label>
+                    <input asp-for="Title" class="ant-input" maxlength="255" style="@Html.ErrorStyle("Title")" />
+                    @Html.FieldError("Title")
+                </div>
+                <div class="ant-form-item mb-0">
+                    <label class="ant-form-item-label required" asp-for="Genre">@Html.T("movie.genre")</label>
+                    <input asp-for="Genre" class="ant-input" maxlength="100" style="@Html.ErrorStyle("Genre")" />
+                    @Html.FieldError("Genre")
+                </div>
+                <div class="ant-form-item mb-0">
+                    <label class="ant-form-item-label required" asp-for="Duration">@Html.T("movie.duration")</label>
+                    <input asp-for="Duration" type="number" min="1" class="ant-input" placeholder="@Html.T("common.minutes")" style="@Html.ErrorStyle("Duration")" />
+                    @Html.FieldError("Duration")
+                </div>
+                <div class="ant-form-item mb-0">
+                    <label class="ant-form-item-label required" asp-for="Director">@Html.T("movie.director")</label>
+                    <input asp-for="Director" class="ant-input" maxlength="255" style="@Html.ErrorStyle("Director")" />
+                    @Html.FieldError("Director")
+                </div>
+                <div class="ant-form-item mb-0">
+                    <label class="ant-form-item-label" asp-for="AgeRating">@Html.T("movie.ageRating")</label>
+                    <select asp-for="AgeRating" class="ant-input" style="@Html.ErrorStyle("AgeRating")">
+                        @foreach (var a in MovieFormViewModel.AgeRatings)
+                        {
+                            <option value="@a" selected="@(Model.AgeRating == a)">@a</option>
+                        }
+                    </select>
+                    @Html.FieldError("AgeRating")
+                </div>
+                <div class="ant-form-item mb-0">
+                    <label class="ant-form-item-label" asp-for="Status">@Html.T("movie.status")</label>
+                    <select asp-for="Status" class="ant-input" style="@Html.ErrorStyle("Status")">
+                        @foreach (var s in MovieFormViewModel.Statuses)
+                        {
+                            <option value="@s" selected="@(Model.Status == s)">@StatusLabel(s)</option>
+                        }
+                    </select>
+                    <div class="mt-1 text-xs text-[var(--text-3)]">@Html.T("movie.statusHint")</div>
+                    @Html.FieldError("Status")
+                </div>
+                <div class="ant-form-item mb-0">
+                    <label class="ant-form-item-label" for="ReleaseDate">@Html.T("movie.releaseDate")</label>
+                    <input name="ReleaseDate" id="ReleaseDate" type="date" class="ant-input"
+                           value="@Model.ReleaseDate?.ToString("yyyy-MM-dd")" style="@Html.ErrorStyle("ReleaseDate")" />
+                    @Html.FieldError("ReleaseDate")
+                </div>
+                <div class="ant-form-item mb-0">
+                    <label class="ant-form-item-label" asp-for="Cast">@Html.T("movie.cast")</label>
+                    <input asp-for="Cast" class="ant-input" maxlength="2000" style="@Html.ErrorStyle("Cast")" />
+                    @Html.FieldError("Cast")
+                </div>
+                @* Image fields: paste a URL, or pick a file - it is uploaded with the form
+                   (MediaStorage checks size, extension and magic bytes). *@
+                @foreach (var (urlField, fileField, label, hint) in new[]
+                {
+                    ("PosterUrl", "PosterFile", "movie.posterUrl", "movie.posterUploadHint"),
+                    ("BackdropUrl", "BackdropFile", "movie.backdropUrl", "movie.backdropUploadHint"),
+                })
+                {
+                    var value = urlField == "PosterUrl" ? Model.PosterUrl : Model.BackdropUrl;
+                    <div class="ant-form-item mb-0 sm:col-span-2">
+                        <label class="ant-form-item-label" for="@urlField">@Html.T(label)</label>
+                        <div class="flex items-center gap-2">
+                            <input id="@urlField" name="@urlField" value="@value" class="ant-input" maxlength="512" style="@Html.ErrorStyle(urlField)" />
+                            <label class="ant-btn shrink-0" style="cursor:pointer">
+                                <span class="anticon">@Html.Raw(Icons.Get("Upload"))</span>@Html.T("movie.posterUpload")
+                                <input type="file" id="@fileField" name="@fileField" accept=".jpg,.jpeg,.png,.webp" style="display:none"
+                                       onchange="var h=this.closest('.ant-form-item').querySelector('[data-file-hint]');if(this.files[0])h.textContent=this.files[0].name" />
+                            </label>
+                        </div>
+                        <div class="mt-1 text-xs text-[var(--text-3)]" data-file-hint>@Html.T(hint)</div>
+                        @Html.FieldError(urlField)
+                        @Html.FieldError(fileField)
+                    </div>
+                }
+                <div class="ant-form-item mb-0 sm:col-span-2">
+                    <label class="ant-form-item-label" asp-for="TrailerUrl">@Html.T("movie.trailerUrl")</label>
+                    <input asp-for="TrailerUrl" class="ant-input" maxlength="512" style="@Html.ErrorStyle("TrailerUrl")" />
+                    <div class="mt-1 text-xs text-[var(--text-3)]">@Html.T("movie.trailerUrlHint")</div>
+                    @Html.FieldError("TrailerUrl")
+                </div>
+                <div class="ant-form-item mb-0 sm:col-span-2">
+                    <label class="ant-form-item-label" asp-for="Description">@Html.T("movie.description")</label>
+                    <textarea asp-for="Description" class="ant-input" rows="3" maxlength="5000" style="@Html.ErrorStyle("Description")"></textarea>
+                    @Html.FieldError("Description")
+                </div>
+            </div>
+        </div>
+        <div class="ant-modal-footer">
+            <a class="ant-btn" href="@listUrl">@Html.T("common.cancel")</a>
+            <button type="submit" class="ant-btn ant-btn-primary" id="mv_save">@Html.T("common.save")</button>
+        </div>
+    </form>
+</div>

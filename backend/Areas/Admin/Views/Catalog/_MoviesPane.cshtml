@@ -1,13 +1,38 @@
-@* Movies tab (React: features/movie/MoviesPage + MovieFormModal) *@
-<div class="mb-4 flex items-center gap-3">
+@* Movies tab - server-rendered MVC list (MovieManagementController).
+   Search/filter is a GET form (state in the query string); paging via _Pager;
+   create/edit are full MVC forms; status change and delete are POST forms
+   with antiforgery tokens. No Ajax on this tab. *@
+@{
+    var vm = (MovieListViewModel)ViewData["Movies"]!;
+    var returnUrl = vm.Pager.UrlFor(vm.Pager.Page);
+    string Duration(int mins) => mins <= 0 ? "-" : mins >= 60 ? $"{mins / 60}h {mins % 60}m" : $"{mins}m";
+    string StatusClass(string s) => s switch
+    {
+        "coming_soon" => "ant-tag-blue",
+        "showing" => "ant-tag-green",
+        "ended" => "ant-tag-red",
+        _ => "",
+    };
+    string StatusLabel(string s) => Html.T("movie.status" + char.ToUpperInvariant(s[0]) + s[1..]);
+    string? NextStatus(string s) => s == "draft" ? "coming_soon" : s == "coming_soon" ? "showing" : null;
+}
+@* Same layout as the original tab: search box, then "Create". The search box is a GET form
+   (?q=, also ?status= from a link), so the list state lives in the URL. *@
+<form method="get" action="/admin/catalog" class="mb-4 flex items-center gap-3" role="search">
+    <input type="hidden" name="tab" value="movies" />
+    @if (vm.Status != null)
+    {
+        <input type="hidden" name="status" value="@vm.Status" />
+    }
     <div class="ant-input-affix ant-input-search" style="max-width:320px;width:100%">
-        <input id="mv_search" class="ant-input" placeholder="@Html.T("movie.searchPlaceholder")" />
-        <span class="ant-input-suffix"><span class="anticon">@Html.Raw(Icons.Get("Search"))</span></span>
+        <input id="mv_search" name="q" value="@vm.Search" class="ant-input" placeholder="@Html.T("movie.searchPlaceholder")" />
+        <button type="submit" class="ant-input-suffix" aria-label="@Html.T("common.search")"><span class="anticon">@Html.Raw(Icons.Get("Search"))</span></button>
     </div>
-    <button type="button" class="ant-btn ant-btn-primary" id="mv_new">
+    <a class="ant-btn ant-btn-primary" id="mv_new" href="/admin/movies/create">
         <span class="anticon">@Html.Raw(Icons.Get("Plus"))</span>@Html.T("common.create")
-    </button>
-</div>
+    </a>
+</form>
+
 <div class="ant-table-wrap">
     <table class="ant-table">
         <thead>
@@ -22,98 +47,60 @@
                 <th style="width:120px">@Html.T("common.actions")</th>
             </tr>
         </thead>
-        <tbody id="mv_rows"></tbody>
+        <tbody id="mv_rows">
+            @if (vm.Items.Count == 0)
+            {
+                <tr><td colspan="8" class="py-10 text-center text-[var(--text-3)]">@Html.T("common.noData")</td></tr>
+            }
+            @foreach (var m in vm.Items)
+            {
+                var next = NextStatus(m.Status);
+                <tr data-id="@m.Id">
+                    <td>
+                        @if (!string.IsNullOrEmpty(m.PosterUrl))
+                        {
+                            <img class="cp-thumb" src="@m.PosterUrl" alt="" loading="lazy" />
+                        }
+                        else
+                        {
+                            <span class="cp-thumb cp-thumb-empty">@Html.Raw(Icons.Get("Picture"))</span>
+                        }
+                    </td>
+                    <td class="cell-strong">@m.Title</td>
+                    <td>@m.Genre</td>
+                    <td>@Duration(m.Duration)</td>
+                    <td>@m.Director</td>
+                    <td>@(DateOnly.TryParse(m.ReleaseDate, out var rd) ? rd.ToString("dd/MM/yyyy") : "-")</td>
+                    <td><span class="ant-tag @StatusClass(m.Status)">@StatusLabel(m.Status)</span></td>
+                    <td>
+                        <span class="flex items-center gap-1">
+                            @if (next != null)
+                            {
+                                var label = Html.T("movie.promoteTo").Replace("{{status}}", StatusLabel(next));
+                                <form method="post" action="/admin/movies/@m.Id/status" class="m-0"
+                                      data-confirm="@Html.T("movie.promoteConfirm").Replace("{{status}}", StatusLabel(next))" data-confirm-danger="false">
+                                    @Html.AntiForgeryToken()
+                                    <input type="hidden" name="status" value="@next" />
+                                    <input type="hidden" name="returnUrl" value="@returnUrl" />
+                                    <button type="submit" class="ant-btn ant-btn-icon ant-btn-text" title="@label" aria-label="@label">@Html.Raw(Icons.Get("PlayCircle"))</button>
+                                </form>
+                            }
+                            <a class="ant-btn ant-btn-icon ant-btn-text" href="/admin/movies/@m.Id/edit" title="@Html.T("common.edit")" aria-label="@Html.T("common.edit")">@Html.Raw(Icons.Get("Edit"))</a>
+                            <form method="post" action="/admin/movies/@m.Id/delete" class="m-0"
+                                  data-confirm="@Html.T("common.deleteConfirm")" data-confirm-ok="@Html.T("common.delete")">
+                                @Html.AntiForgeryToken()
+                                <input type="hidden" name="returnUrl" value="@returnUrl" />
+                                <button type="submit" class="ant-btn ant-btn-icon ant-btn-text ant-btn-dangerous" title="@Html.T("common.delete")" aria-label="@Html.T("common.delete")">@Html.Raw(Icons.Get("Delete"))</button>
+                            </form>
+                        </span>
+                    </td>
+                </tr>
+            }
+        </tbody>
     </table>
 </div>
-<div class="ant-pagination" id="mv_pager"></div>
-
-<div class="ant-modal-mask" id="mv_modal">
-    <div class="ant-modal" style="max-width:760px">
-        <div class="ant-modal-header">
-            <span class="ant-modal-title" id="mv_modal_title">@Html.T("movie.createTitle")</span>
-            <button type="button" class="ant-modal-close" data-close="mv_modal" aria-label="Close">
-                <span class="anticon">@Html.Raw(Icons.Get("Close"))</span>
-            </button>
-        </div>
-        <div class="ant-modal-body">
-            <input type="hidden" id="mv_id" />
-            <div class="grid grid-cols-1 gap-x-4 gap-y-5 sm:grid-cols-2">
-                <div class="ant-form-item mb-0">
-                    <label class="ant-form-item-label required">@Html.T("movie.name")</label>
-                    <input id="mv_title" class="ant-input" />
-                </div>
-                <div class="ant-form-item mb-0">
-                    <label class="ant-form-item-label required">@Html.T("movie.genre")</label>
-                    <input id="mv_genre" class="ant-input" />
-                </div>
-                <div class="ant-form-item mb-0">
-                    <label class="ant-form-item-label required">@Html.T("movie.duration")</label>
-                    <input id="mv_duration" class="ant-input" type="number" min="1" placeholder="@Html.T("common.minutes")" />
-                </div>
-                <div class="ant-form-item mb-0">
-                    <label class="ant-form-item-label required">@Html.T("movie.director")</label>
-                    <input id="mv_director" class="ant-input" />
-                </div>
-                <div class="ant-form-item mb-0">
-                    <label class="ant-form-item-label">@Html.T("movie.ageRating")</label>
-                    <select id="mv_age" class="ant-input">
-                        <option>P</option><option>K</option><option>T13</option><option>T16</option><option>T18</option>
-                    </select>
-                </div>
-                <div class="ant-form-item mb-0">
-                    <label class="ant-form-item-label">@Html.T("movie.status")</label>
-                    <select id="mv_status" class="ant-input">
-                        <option value="draft">@Html.T("movie.statusDraft")</option>
-                        <option value="coming_soon">@Html.T("movie.statusComing_soon")</option>
-                        <option value="showing">@Html.T("movie.statusShowing")</option>
-                        <option value="ended">@Html.T("movie.statusEnded")</option>
-                    </select>
-                    <div class="mt-1 text-xs text-[var(--text-3)]">@Html.T("movie.statusHint")</div>
-                </div>
-                <div class="ant-form-item mb-0">
-                    <label class="ant-form-item-label">@Html.T("movie.releaseDate")</label>
-                    <input id="mv_release" class="ant-input" type="date" />
-                </div>
-                <div class="ant-form-item mb-0">
-                    <label class="ant-form-item-label">@Html.T("movie.cast")</label>
-                    <input id="mv_cast" class="ant-input" />
-                </div>
-                <div class="ant-form-item mb-0 sm:col-span-2">
-                    <label class="ant-form-item-label">@Html.T("movie.posterUrl")</label>
-                    <div class="flex items-center gap-2">
-                        <input id="mv_poster" class="ant-input" />
-                        <label class="ant-btn shrink-0" style="cursor:pointer">
-                            <span class="anticon">@Html.Raw(Icons.Get("Upload"))</span>@Html.T("movie.posterUpload")
-                            <input type="file" id="mv_poster_file" accept=".jpg,.jpeg,.png,.webp" style="display:none" />
-                        </label>
-                    </div>
-                    <div class="mt-1 text-xs text-[var(--text-3)]">@Html.T("movie.posterUploadHint")</div>
-                </div>
-                <div class="ant-form-item mb-0 sm:col-span-2">
-                    <label class="ant-form-item-label">@Html.T("movie.backdropUrl")</label>
-                    <div class="flex items-center gap-2">
-                        <input id="mv_backdrop" class="ant-input" />
-                        <label class="ant-btn shrink-0" style="cursor:pointer">
-                            <span class="anticon">@Html.Raw(Icons.Get("Upload"))</span>@Html.T("movie.posterUpload")
-                            <input type="file" id="mv_backdrop_file" accept=".jpg,.jpeg,.png,.webp" style="display:none" />
-                        </label>
-                    </div>
-                    <div class="mt-1 text-xs text-[var(--text-3)]">@Html.T("movie.backdropUploadHint")</div>
-                </div>
-                <div class="ant-form-item mb-0 sm:col-span-2">
-                    <label class="ant-form-item-label">@Html.T("movie.trailerUrl")</label>
-                    <input id="mv_trailer" class="ant-input" />
-                    <div class="mt-1 text-xs text-[var(--text-3)]">@Html.T("movie.trailerUrlHint")</div>
-                </div>
-                <div class="ant-form-item mb-0 sm:col-span-2">
-                    <label class="ant-form-item-label">@Html.T("movie.description")</label>
-                    <textarea id="mv_desc" class="ant-input" rows="3"></textarea>
-                </div>
-            </div>
-        </div>
-        <div class="ant-modal-footer">
-            <button type="button" class="ant-btn" data-close="mv_modal">@Html.T("common.cancel")</button>
-            <button type="button" class="ant-btn ant-btn-primary" id="mv_save">@Html.T("common.save")</button>
-        </div>
-    </div>
-</div>
+<partial name="_Pager" model="vm.Pager" />
+@if (ViewData["MovieForm"] is MovieFormViewModel movieForm)
+{
+    <partial name="/Areas/Admin/Views/MovieManagement/_FormModal.cshtml" model="movieForm" />
+}

@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Cinema.Api.Models;
 
 // Ops + combo + article + promo (000004..000009, 000011).
@@ -72,6 +74,11 @@ public sealed class ComboOrder
     public string? CustomerName { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
+
+    // Navigation properties (relationships configured in CinemaDbContext).
+    [JsonIgnore] public User? User { get; set; }
+    [JsonIgnore] public Booking? Booking { get; set; }
+    [JsonIgnore] public ICollection<ComboOrderItem> Items { get; set; } = new List<ComboOrderItem>();
 }
 
 public sealed class ComboOrderItem
@@ -83,6 +90,10 @@ public sealed class ComboOrderItem
     public int Quantity { get; set; }
     public long UnitPrice { get; set; }
     public DateTime CreatedAt { get; set; }
+
+    // Navigation properties (relationships configured in CinemaDbContext).
+    [JsonIgnore] public ComboOrder? ComboOrder { get; set; }
+    [JsonIgnore] public ConcessionItem? Combo { get; set; }
 }
 
 public sealed class Article
@@ -100,6 +111,9 @@ public sealed class Article
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
     public DateTime? DeletedAt { get; set; }
+
+    // Navigation properties (relationships configured in CinemaDbContext).
+    [JsonIgnore] public User? Author { get; set; }
 }
 
 public sealed class NotificationPreference
@@ -110,6 +124,9 @@ public sealed class NotificationPreference
     public bool PromoOffers { get; set; } = true;
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
+
+    // Navigation properties (relationships configured in CinemaDbContext).
+    [JsonIgnore] public User? User { get; set; }
 }
 
 public sealed class Campaign
@@ -123,6 +140,11 @@ public sealed class Campaign
     public int PerUserLimit { get; set; } = 1;
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
+
+    // Navigation properties (relationships configured in CinemaDbContext).
+    [JsonIgnore] public ICollection<DiscountCode> DiscountCodes { get; set; } = new List<DiscountCode>();
+    [JsonIgnore] public ICollection<CampaignCombo> CampaignCombos { get; set; } = new List<CampaignCombo>();
+    [JsonIgnore] public ICollection<CampaignArticle> CampaignArticles { get; set; } = new List<CampaignArticle>();
 }
 
 public sealed class DiscountCode
@@ -143,6 +165,9 @@ public sealed class DiscountCode
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
     public DateTime? DeletedAt { get; set; }
+
+    // Navigation properties (relationships configured in CinemaDbContext).
+    [JsonIgnore] public Campaign? Campaign { get; set; }
 }
 
 public sealed class CampaignCombo
@@ -150,12 +175,20 @@ public sealed class CampaignCombo
     public Guid CampaignId { get; set; }
     public Guid ComboId { get; set; }
     public int? PromoPrice { get; set; }
+
+    // Navigation properties (relationships configured in CinemaDbContext).
+    [JsonIgnore] public Campaign? Campaign { get; set; }
+    [JsonIgnore] public ConcessionItem? Combo { get; set; }
 }
 
 public sealed class CampaignArticle
 {
     public Guid CampaignId { get; set; }
     public Guid ArticleId { get; set; }
+
+    // Navigation properties (relationships configured in CinemaDbContext).
+    [JsonIgnore] public Campaign? Campaign { get; set; }
+    [JsonIgnore] public Article? Article { get; set; }
 }
 
 public sealed class DiscountRedemption
@@ -164,4 +197,8 @@ public sealed class DiscountRedemption
     public Guid UserId { get; set; }
     public Guid DiscountCodeId { get; set; }
     public DateTime CreatedAt { get; set; }
+
+    // Navigation properties (relationships configured in CinemaDbContext).
+    [JsonIgnore] public User? User { get; set; }
+    [JsonIgnore] public DiscountCode? DiscountCode { get; set; }
 }

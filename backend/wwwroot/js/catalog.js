@@ -15,7 +15,7 @@
   async function uploadPoster(file) {
     const fd = new FormData();
     fd.append('file', file);
-    const res = await fetch('/api/v1/admin/uploads/poster', { method: 'POST', body: fd, credentials: 'same-origin' });
+    const res = await fetch('/api/v1/admin/uploads/poster', { method: 'POST', body: fd, credentials: 'same-origin', headers: Api.csrfHeaders() });
     const data = await res.json().catch(() => ({}));
     if (!res.ok || (data.code !== undefined && data.code !== 0)) throw { message: data.message || 'Upload failed' };
     return data.data.url;
@@ -35,142 +35,7 @@
   }
   const emptyRow = (cols) => `<tr><td colspan="${cols}" class="py-10 text-center text-[var(--text-3)]">${esc(L('common.noData'))}</td></tr>`;
 
-  // ============================================================ MOVIES
-  function initMovies() {
-    const el = pane('movies');
-    const rowsEl = el.querySelector('#mv_rows');
-    const pager = el.querySelector('#mv_pager');
-    const searchEl = el.querySelector('#mv_search');
-    let items = [], page = 1, size = 10, timer = null, editing = null;
-    const STATUS = {
-      draft: { label: L('movie.statusDraft'), cls: '' },
-      coming_soon: { label: L('movie.statusComing_soon'), cls: 'ant-tag-blue' },
-      showing: { label: L('movie.statusShowing'), cls: 'ant-tag-green' },
-      ended: { label: L('movie.statusEnded'), cls: 'ant-tag-red' },
-    };
-    const st = (k) => STATUS[k] || { label: k, cls: '' };
-
-    async function load(p, ps) {
-      if (p) page = p;
-      if (ps) size = ps;
-      const q = new URLSearchParams({ page: String(page), page_size: String(size) });
-      const s = searchEl.value.trim();
-      if (s) q.set('search', s);
-      try {
-        const data = await Api.get('/movies?' + q);
-        items = data.items;
-        render();
-        CP.renderPagination(pager, data.meta, load);
-      } catch (e) { err(e); }
-    }
-    function render() {
-      if (!items.length) { rowsEl.innerHTML = emptyRow(8); return; }
-      rowsEl.innerHTML = items.map((m) => {
-        const s = st(m.status);
-        const poster = m.poster_url
-          ? `<img class="cp-thumb" src="${esc(m.poster_url)}" alt="">`
-          : `<span class="cp-thumb cp-thumb-empty">${icon('Picture')}</span>`;
-        const next = m.status === 'draft' ? 'coming_soon' : (m.status === 'coming_soon' ? 'showing' : null);
-        return `<tr>
-          <td>${poster}</td>
-          <td class="cell-strong">${esc(m.title)}</td>
-          <td>${esc(m.genre)}</td>
-          <td>${fmt.duration(m.duration)}</td>
-          <td>${esc(m.director)}</td>
-          <td>${m.release_date ? fmt.date(m.release_date) : '-'}</td>
-          <td><span class="ant-tag ${s.cls}">${esc(s.label)}</span></td>
-          <td><span class="flex items-center gap-1">
-            ${next ? `<button type="button" class="ant-btn ant-btn-icon ant-btn-text" data-act="promote" data-id="${m.id}" title="${esc(tp('movie.promoteTo', { status: STATUS[next].label }))}">${icon('PlayCircle')}</button>` : ''}
-            <button type="button" class="ant-btn ant-btn-icon ant-btn-text" data-act="edit" data-id="${m.id}" title="${esc(L('common.edit'))}">${icon('Edit')}</button>
-            <button type="button" class="ant-btn ant-btn-icon ant-btn-text ant-btn-dangerous" data-act="del" data-id="${m.id}" title="${esc(L('common.delete'))}">${icon('Delete')}</button>
-          </span></td>
-        </tr>`;
-      }).join('');
-    }
-
-    rowsEl.addEventListener('click', async (e) => {
-      const btn = e.target.closest('[data-act]');
-      if (!btn) return;
-      const m = items.find((x) => x.id === btn.dataset.id);
-      if (!m) return;
-      if (btn.dataset.act === 'edit') return openModal(m);
-      if (btn.dataset.act === 'del') {
-        if (!await CP.confirm({ title: L('common.deleteConfirm'), okText: L('common.delete') })) return;
-        try { await Api.del('/admin/movies/' + m.id); toast('success', L('common.deleteSuccess')); load(); } catch (ex) { err(ex); }
-        return;
-      }
-      if (btn.dataset.act === 'promote') {
-        const next = m.status === 'draft' ? 'coming_soon' : 'showing';
-        if (!await CP.confirm({ title: tp('movie.promoteConfirm', { status: STATUS[next].label }), okText: L('common.confirm'), danger: false })) return;
-        try {
-          await Api.put('/admin/movies/' + m.id, movieBody(m, next));
-          toast('success', tp('movie.promotedTo', { status: STATUS[next].label }));
-          load();
-        } catch (ex) { err(ex); }
-      }
-    });
-
-    function movieBody(m, status) {
-      return {
-        title: m.title, genre: m.genre, duration: m.duration, director: m.director,
-        description: m.description, poster_url: m.poster_url, backdrop_url: m.backdrop_url,
-        trailer_url: m.trailer_url, cast: m.cast, age_rating: m.age_rating || 'P',
-        release_date: m.release_date, status: status || m.status,
-      };
-    }
-    function openModal(m) {
-      editing = m || null;
-      $id('mv_modal_title').textContent = m ? L('movie.editTitle') : L('movie.createTitle');
-      $id('mv_id').value = m ? m.id : '';
-      $id('mv_title').value = m ? m.title : '';
-      $id('mv_genre').value = m ? m.genre : '';
-      $id('mv_duration').value = m ? m.duration : '';
-      $id('mv_director').value = m ? m.director : '';
-      $id('mv_age').value = (m && m.age_rating) || 'P';
-      $id('mv_status').value = (m && m.status) || 'draft';
-      $id('mv_release').value = m && m.release_date ? fmt.apiDate(m.release_date) : '';
-      $id('mv_cast').value = (m && m.cast) || '';
-      $id('mv_poster').value = (m && m.poster_url) || '';
-      $id('mv_backdrop').value = (m && m.backdrop_url) || '';
-      $id('mv_trailer').value = (m && m.trailer_url) || '';
-      $id('mv_desc').value = (m && m.description) || '';
-      CP.modal.open('mv_modal');
-    }
-    async function save() {
-      const body = {
-        title: $id('mv_title').value.trim(),
-        genre: $id('mv_genre').value.trim(),
-        duration: Number($id('mv_duration').value) || 0,
-        director: $id('mv_director').value.trim(),
-        age_rating: $id('mv_age').value,
-        status: $id('mv_status').value,
-        release_date: $id('mv_release').value || fmt.apiDate(new Date()),
-        cast: $id('mv_cast').value.trim() || null,
-        poster_url: $id('mv_poster').value.trim() || null,
-        backdrop_url: $id('mv_backdrop').value.trim() || null,
-        trailer_url: $id('mv_trailer').value.trim() || null,
-        description: $id('mv_desc').value.trim() || null,
-      };
-      if (!body.title || !body.genre || !body.duration || !body.director) { toast('warning', L('common.requiredField')); return; }
-      try {
-        if (editing) await Api.put('/admin/movies/' + editing.id, body);
-        else await Api.post('/admin/movies', body);
-        toast('success', editing ? L('common.updateSuccess') : L('common.createSuccess'));
-        CP.modal.close('mv_modal');
-        load();
-      } catch (e) { err(e); }
-    }
-
-    el.querySelector('#mv_new').onclick = () => openModal(null);
-    el.querySelector('#mv_save').onclick = save;
-    searchEl.addEventListener('input', () => {
-      clearTimeout(timer);
-      timer = setTimeout(() => { page = 1; load(); }, 400);
-    });
-    bindUpload('mv_poster_file', 'mv_poster', L('movie.posterUploaded'));
-    bindUpload('mv_backdrop_file', 'mv_backdrop', L('movie.posterUploaded'));
-    load();
-  }
+  // MOVIES tab is server-rendered (MVC: MovieManagementController + _MoviesPane.cshtml).
 
   // ============================================================ HALLS
   function initHalls() {
@@ -830,7 +695,7 @@
   }
 
   // ============================================================ BOOT
-  const inits = { movies: initMovies, halls: initHalls, showtimes: initShowtimes, concessions: initConcessions };
+  const inits = { halls: initHalls, showtimes: initShowtimes, concessions: initConcessions };
   const done = {};
   function activate(key) {
     if (!inits[key] || done[key]) return;

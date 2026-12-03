@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using Cinema.Api.Common;
 using Cinema.Api.Data;
 using Cinema.Api.Dtos;
@@ -11,10 +12,22 @@ public sealed class AdminService
 {
     private readonly CinemaDbContext _db;
     private readonly BookingService _bookings;
-    public AdminService(CinemaDbContext db, BookingService bookings) { _db = db; _bookings = bookings; }
+    private readonly ILogger<AdminService> _log;
+    public AdminService(CinemaDbContext db, BookingService bookings, ILogger<AdminService> log)
+    {
+        _db = db; _bookings = bookings; _log = log;
+    }
 
     // ---- users ----
     public async Task<object> ListUsersAsync(string? role, bool? active, string? search, int page, int pageSize)
+    {
+        var (items, total) = await FindUsersAsync(role, active, search, page, pageSize);
+        return new { items, meta = new { page, page_size = pageSize, total, total_pages = (int)((total + pageSize - 1) / pageSize) } };
+    }
+
+    // Filter + search + paging (LINQ). Shared by the JSON API and the MVC users page.
+    public async Task<(IReadOnlyList<UserResponse> Items, long Total)> FindUsersAsync(
+        string? role, bool? active, string? search, int page, int pageSize)
     {
         var q = _db.Users.AsNoTracking().Where(x => x.DeletedAt == null);
         if (role != null) q = q.Where(x => x.Role == role);
@@ -29,11 +42,14 @@ public sealed class AdminService
         var total = await q.LongCountAsync();
         var rows = await q.OrderByDescending(x => x.CreatedAt)
             .Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
-        var items = rows.Select(AuthService.ToUser).ToList();
-        return new { items, meta = new { page, page_size = pageSize, total, total_pages = (int)((total + pageSize - 1) / pageSize) } };
+        return (rows.Select(AuthService.ToUser).ToList(), total);
     }
 
-    public sealed record CreateUserRequest(string Email, string Password, string FullName, string Role);
+    public sealed record CreateUserRequest(
+        [Required(ErrorMessage = "required"), EmailAddress(ErrorMessage = "must be a valid email address"), StringLength(255, ErrorMessage = "at most 255 chars")] string Email,
+        [Required(ErrorMessage = "required"), StringLength(72, MinimumLength = 6, ErrorMessage = "must be 6..72 chars")] string Password,
+        [Required(ErrorMessage = "required"), StringLength(255, MinimumLength = 2, ErrorMessage = "must be 2..255 chars")] string FullName,
+        [Required(ErrorMessage = "required"), RegularExpression("^(staff|admin)$", ErrorMessage = "must be staff or admin")] string Role);
 
     public async Task<UserResponse> CreateUserAsync(CreateUserRequest r)
     {
@@ -57,10 +73,13 @@ public sealed class AdminService
         {
             throw ApiException.Conflict("email already exists", "email_already_exists");
         }
-        return AuthService.ToUser(await _db.Users.SingleAsync(x => x.Email == r.Email.Trim().ToLowerInvariant()));
+        var created = await _db.Users.SingleAsync(x => x.Email == r.Email.Trim().ToLowerInvariant());
+        _log.LogInformation("Operator account created {UserId} ({Role})", created.Id, created.Role);
+        return AuthService.ToUser(created);
     }
 
-    public sealed record UpdateUserRequest(string? Role, bool? Active);
+    public sealed record UpdateUserRequest(
+        [RegularExpression("^(customer|staff|admin)$", ErrorMessage = "unknown role")] string? Role, bool? Active);
 
     public async Task<UserResponse> UpdateUserAsync(Guid me, Guid id, UpdateUserRequest r)
     {
@@ -91,6 +110,7 @@ public sealed class AdminService
         }
         u.UpdatedAt = DateTime.UtcNow;
         await _db.SaveChangesAsync();
+        _log.LogInformation("User {UserId} updated by {AdminId}: role={Role} active={Active}", id, me, u.Role, u.Active);
         return AuthService.ToUser(u);
     }
 

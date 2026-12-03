@@ -49,8 +49,8 @@ test('crawl all pages', async ({ page, request }) => {
 
   // Razor console (already logged into React; do its own form login).
   await page.goto('http://localhost:5000/account/login');
-  await page.fill('input[name="email"]', 'admin@cinema.local');
-  await page.fill('input[name="password"]', 'admin123');
+  await page.fill('#email', 'admin@cinema.local');
+  await page.fill('#password', 'admin123');
   await page.click('button[type="submit"]');
   await page.waitForURL('**/admin', { timeout: 15000 });
   for (const p of ['/admin', '/admin/movies', '/admin/halls', '/admin/showtimes',

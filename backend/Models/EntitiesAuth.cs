@@ -1,7 +1,9 @@
+using System.Text.Json.Serialization;
+
 namespace Cinema.Api.Models;
 
-// Maps Go migrations 000001_auth + users table. Schema owned by Go SQL migrations;
-// EF Core never runs its own migrations here (no EnsureCreated/Migrate calls).
+// Auth entities: users, refresh tokens (rotating families), password reset tokens.
+// Schema is created and versioned by the EF Core migrations in /Migrations.
 public sealed class User
 {
     public Guid Id { get; set; }
@@ -15,6 +17,10 @@ public sealed class User
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
     public DateTime? DeletedAt { get; set; }
+
+    // Navigation properties (relationships configured in CinemaDbContext).
+    [JsonIgnore] public ICollection<Booking> Bookings { get; set; } = new List<Booking>();
+    [JsonIgnore] public ICollection<RefreshToken> RefreshTokens { get; set; } = new List<RefreshToken>();
 }
 
 public sealed class RefreshToken
@@ -29,6 +35,9 @@ public sealed class RefreshToken
     public string? UserAgent { get; set; }
     public DateTime? LastUsedAt { get; set; }
     public DateTime CreatedAt { get; set; }
+
+    // Navigation properties (relationships configured in CinemaDbContext).
+    [JsonIgnore] public User? User { get; set; }
 }
 
 public sealed class PasswordResetToken
@@ -39,4 +48,7 @@ public sealed class PasswordResetToken
     public DateTime ExpiresAt { get; set; }
     public DateTime? UsedAt { get; set; }
     public DateTime CreatedAt { get; set; }
+
+    // Navigation properties (relationships configured in CinemaDbContext).
+    [JsonIgnore] public User? User { get; set; }
 }

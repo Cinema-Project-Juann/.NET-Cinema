@@ -196,6 +196,44 @@ else
     </div>
 }
 
+@* Server-rendered (no Ajax): next open showtimes, loaded via EF navigation properties. *@
+@{
+    var upcoming = ViewData["Upcoming"] as IReadOnlyList<Cinema.Api.Areas.Admin.Controllers.DashboardController.UpcomingShowtime>
+        ?? Array.Empty<Cinema.Api.Areas.Admin.Controllers.DashboardController.UpcomingShowtime>();
+}
+<div class="ant-card mt-6" id="db_upcoming">
+    <div class="ant-card-head">@Html.T("dashboard.upcomingToday")</div>
+    <div class="ant-card-body">
+        <div class="ant-table-wrap">
+            <table class="ant-table" style="min-width:640px">
+                <thead>
+                    <tr>
+                        <th>@Html.T("showtime.startAt")</th>
+                        <th>@Html.T("showtime.movie")</th>
+                        <th>@Html.T("showtime.hall")</th>
+                        <th style="width:140px">@Html.T("dashboard.todayTickets")</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (upcoming.Count == 0)
+                    {
+                        <tr><td colspan="4" class="py-6 text-center text-[var(--text-3)]">@Html.T("common.noData")</td></tr>
+                    }
+                    @foreach (var s in upcoming)
+                    {
+                        <tr>
+                            <td>@s.StartAt.ToLocalTime().ToString("dd/MM HH:mm")</td>
+                            <td class="cell-strong">@s.MovieTitle <span class="ant-tag ml-2">@s.AgeRating</span></td>
+                            <td>@s.HallName</td>
+                            <td>@s.SeatsSold / @s.SeatsTotal</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
 @section Scripts {
     <script src="/js/dashboard.js"></script>
 }

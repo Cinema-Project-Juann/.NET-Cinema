@@ -16,7 +16,8 @@ public sealed class CatalogService
     private static readonly HashSet<string> Statuses = new() { "draft", "coming_soon", "showing", "ended" };
 
     private readonly CinemaDbContext _db;
-    public CatalogService(CinemaDbContext db) => _db = db;
+    private readonly ILogger<CatalogService> _log;
+    public CatalogService(CinemaDbContext db, ILogger<CatalogService> log) { _db = db; _log = log; }
 
     public static MovieResponse ToDto(Movie m) => new(m.Id, m.Title, m.Genre, m.Duration,
         m.Director, m.Description, m.PosterUrl, m.BackdropUrl, m.TrailerUrl,
@@ -75,6 +76,7 @@ public sealed class CatalogService
         m.CreatedAt = now; m.UpdatedAt = now;
         _db.Movies.Add(m);
         await _db.SaveChangesAsync();
+        _log.LogInformation("Movie created {MovieId} '{Title}' ({Status})", m.Id, m.Title, m.Status);
         return ToDto(m);
     }
 
@@ -86,11 +88,15 @@ public sealed class CatalogService
         var statusChanging = r.Status != m.Status && r.Status != "showing" && m.Status == "showing";
         var durationChanging = r.Duration != m.Duration;
         if ((statusChanging || durationChanging) && await HasUpcomingAsync(id))
+        {
+            _log.LogWarning("Movie {MovieId} update refused: upcoming showtimes exist", id);
             throw ApiException.Conflict(
                 "movie has upcoming showtimes; close them first", "movie_has_showtimes");
+        }
         Validate(m, r, isNew: false);
         m.UpdatedAt = now;
         await _db.SaveChangesAsync();
+        _log.LogInformation("Movie updated {MovieId} ({Status})", m.Id, m.Status);
         return ToDto(m);
     }
 
@@ -103,6 +109,7 @@ public sealed class CatalogService
                 "movie has upcoming showtimes; close them first", "movie_has_showtimes");
         m.DeletedAt = DateTime.UtcNow; // soft-delete keeps booking history
         await _db.SaveChangesAsync();
+        _log.LogInformation("Movie soft-deleted {MovieId}", id);
     }
 
     private Task<bool> HasUpcomingAsync(Guid movieId)
@@ -122,8 +129,8 @@ public sealed class CatalogService
         if (r.Description is { Length: > 5000 }) d["description"] = "at most 5000 chars";
         if (r.Cast is { Length: > 2000 }) d["cast"] = "at most 2000 chars";
         foreach (var (k, v) in new[] { ("poster_url", r.PosterUrl), ("backdrop_url", r.BackdropUrl), ("trailer_url", r.TrailerUrl) })
-            if (!string.IsNullOrEmpty(v) && (!Uri.TryCreate(v, UriKind.Absolute, out _) || v.Length > 512))
-                d[k] = "must be an absolute URL";
+            if (!string.IsNullOrEmpty(v) && !MediaUrlAttribute.IsMediaUrl(v))
+                d[k] = "must be an http(s) URL or an uploaded /media/ path";
         var age = string.IsNullOrEmpty(r.AgeRating) ? "P" : r.AgeRating;
         if (!AgeRatings.Contains(age)) d["age_rating"] = "must be one of P K T13 T16 T18";
         if (!Statuses.Contains(r.Status)) d["status"] = "unknown status";

@@ -17,8 +17,10 @@ public sealed class BookingService
     private readonly PricingService _pricing;
     private readonly IConfiguration _cfg;
     private readonly SseHub _sse;
-    public BookingService(CinemaDbContext db, PricingService pricing, IConfiguration cfg, SseHub sse)
-    { _db = db; _pricing = pricing; _cfg = cfg; _sse = sse; }
+    private readonly ILogger<BookingService> _log;
+    public BookingService(CinemaDbContext db, PricingService pricing, IConfiguration cfg, SseHub sse,
+        ILogger<BookingService> log)
+    { _db = db; _pricing = pricing; _cfg = cfg; _sse = sse; _log = log; }
 
     private int HoldMinutes => _cfg.GetValue("Booking:HoldMinutes", 10);
     private int MaxLifetime => _cfg.GetValue("Booking:HoldMaxLifetimeMinutes", 15);
@@ -198,9 +200,12 @@ public sealed class BookingService
         {
             // Lost a race with another tab: retry once into merge path.
             await tx.RollbackAsync();
+            _log.LogInformation("Hold race for user {UserId} on showtime {ShowtimeId}; retrying", uid, r.ShowId);
             return await HoldAsync(uid, r);
         }
         await tx.CommitAsync();
+        _log.LogInformation("Seats held: booking {BookingId} user {UserId} showtime {ShowtimeId} seats {Seats} total {Total}",
+            b.Id, uid, r.ShowId, seatIds.Count, total);
         _sse.Broadcast(r.ShowId.ToString(), "held", seatIds);
         return await ToHoldResponseAsync(b, replaced);
     }
@@ -260,6 +265,7 @@ public sealed class BookingService
         b.Status = "expired"; b.StatusReason = "canceled"; b.UpdatedAt = now;
         await _db.SaveChangesAsync();
         await tx.CommitAsync();
+        _log.LogInformation("Booking {BookingId} canceled by user {UserId}; {Seats} seats released", b.Id, uid, ids.Count);
         _sse.Broadcast(b.ShowtimeId.ToString(), "available", ids);
     }
 
@@ -381,12 +387,19 @@ public sealed class BookingService
 
     private async Task<RedeemResponse> Info(Ticket t, string status)
     {
-        var b = await _db.Bookings.AsNoTracking().SingleAsync(x => x.Id == t.BookingId);
-        var s = await _db.Showtimes.AsNoTracking().SingleAsync(x => x.Id == b.ShowtimeId);
-        var m = await _db.Movies.AsNoTracking().SingleAsync(x => x.Id == s.MovieId);
-        var h = await _db.Halls.AsNoTracking().SingleAsync(x => x.Id == s.HallId);
-        var ss = await _db.ShowtimeSeats.AsNoTracking().SingleAsync(x => x.Id == t.ShowtimeSeatId);
-        var seat = await _db.Seats.AsNoTracking().SingleAsync(x => x.Id == ss.SeatId);
+        // Eager loading over the relationships: booking -> showtime -> movie/hall in
+        // one query, showtime seat -> physical seat in a second one.
+        var b = await _db.Bookings.AsNoTracking()
+            .Include(x => x.Showtime!).ThenInclude(x => x.Movie)
+            .Include(x => x.Showtime!).ThenInclude(x => x.Hall)
+            .SingleAsync(x => x.Id == t.BookingId);
+        var ss = await _db.ShowtimeSeats.AsNoTracking()
+            .Include(x => x.Seat)
+            .SingleAsync(x => x.Id == t.ShowtimeSeatId);
+        var s = b.Showtime!;
+        var m = s.Movie!;
+        var h = s.Hall!;
+        var seat = ss.Seat!;
         return new RedeemResponse(status, t.Id, s.Id, m.Title, m.AgeRating, h.Name,
             seat.RowLabel + seat.ColNumber, s.StartAt,
             s.StartAt.AddMinutes(-30), s.StartAt.AddMinutes(20));

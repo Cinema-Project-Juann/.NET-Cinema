@@ -1,36 +1,44 @@
-@* Users page (React: features/user/UsersPage + UserFormModal) *@
+@* Users page - server-rendered MVC (UserManagementController).
+   GET form for search/filters, _Pager for paging, POST forms (antiforgery) for
+   role change and lock/unlock. Self-protection rules come from AdminService. *@
+@model UserListViewModel
 @{
-    ViewData["Title"] = Html.T("user.title").ToString();
-    var uid = User.FindFirst("uid")?.Value ?? "";
+    ViewData["Title"] = Html.T("user.title");
+    var roles = new[] { "customer", "staff", "admin" };
+    var returnUrl = Model.Pager.UrlFor(Model.Pager.Page);
 }
-<div id="cp-users" data-uid="@uid">
+<div id="cp-users" data-uid="@Model.CurrentUserId">
+    @* Same layout as the original page: search beside "Create" in the header,
+       role/status filters below. All three belong to one GET form (form="us_filter"). *@
+    <form method="get" action="/admin/users" id="us_filter" role="search"></form>
     <div class="cp-page-head flex flex-wrap items-center justify-between gap-3">
         <h1 class="cp-page-title">@Html.T("user.title")</h1>
         <div class="flex flex-wrap items-center gap-3">
             <div class="ant-input-affix ant-input-search" style="width:300px">
-                <input id="us_search" class="ant-input" placeholder="@Html.T("user.searchPlaceholder")" />
-                <span class="ant-input-suffix" id="us_search_btn"><span class="anticon">@Html.Raw(Icons.Get("Search"))</span></span>
+                <input id="us_search" name="q" form="us_filter" value="@Model.Search" class="ant-input" placeholder="@Html.T("user.searchPlaceholder")" />
+                <button type="submit" form="us_filter" class="ant-input-suffix" id="us_search_btn" aria-label="@Html.T("common.search")"><span class="anticon">@Html.Raw(Icons.Get("Search"))</span></button>
             </div>
-            <button type="button" class="ant-btn ant-btn-primary" id="us_new">
+            <a class="ant-btn ant-btn-primary" id="us_new" href="/admin/users/create">
                 <span class="anticon">@Html.Raw(Icons.Get("Plus"))</span>@Html.T("common.create")
-            </button>
+            </a>
         </div>
     </div>
 
     <div class="mb-4 flex flex-wrap items-center gap-3">
         <div style="width:170px">
-            <select id="us_role" class="ant-input">
+            <select id="us_role" name="role" form="us_filter" class="ant-input" aria-label="@Html.T("user.role")" onchange="this.form.submit()">
                 <option value="">@Html.T("user.role")</option>
-                <option value="customer">@Html.T("user.role_customer")</option>
-                <option value="staff">@Html.T("user.role_staff")</option>
-                <option value="admin">@Html.T("user.role_admin")</option>
+                @foreach (var r in roles)
+                {
+                    <option value="@r" selected="@(Model.Role == r)">@Html.T("user.role_" + r)</option>
+                }
             </select>
         </div>
         <div style="width:190px">
-            <select id="us_active" class="ant-input">
-                <option value="all">@Html.T("user.filterAll")</option>
-                <option value="active">@Html.T("user.statusActive")</option>
-                <option value="locked">@Html.T("user.statusLocked")</option>
+            <select id="us_active" name="status" form="us_filter" class="ant-input" aria-label="@Html.T("user.status")" onchange="this.form.submit()">
+                <option value="all" selected="@(Model.Status == "all")">@Html.T("user.filterAll")</option>
+                <option value="active" selected="@(Model.Status == "active")">@Html.T("user.statusActive")</option>
+                <option value="locked" selected="@(Model.Status == "locked")">@Html.T("user.statusLocked")</option>
             </select>
         </div>
     </div>
@@ -38,9 +46,8 @@
     <div class="ant-alert ant-alert-info" id="us_hint">
         <span class="ant-alert-icon anticon">@Html.Raw(Icons.Get("InfoCircleFilled"))</span>
         <div class="flex-1">@Html.T("user.guardsHint")</div>
-        <button type="button" class="ant-alert-close anticon" data-close-alert>@Html.Raw(Icons.Get("Close"))</button>
+        <button type="button" class="ant-alert-close anticon" data-close-alert aria-label="Close">@Html.Raw(Icons.Get("Close"))</button>
     </div>
-    <div id="us_error"></div>
 
     <div class="ant-table-wrap">
         <table class="ant-table" style="min-width:900px">
@@ -52,57 +59,68 @@
                     <th style="width:160px">@Html.T("user.createdAt")</th>
                 </tr>
             </thead>
-            <tbody id="us_rows"></tbody>
+            <tbody id="us_rows">
+                @if (Model.Items.Count == 0)
+                {
+                    <tr><td colspan="4" class="py-10 text-center text-[var(--text-3)]">@Html.T("common.noData")</td></tr>
+                }
+                @foreach (var u in Model.Items)
+                {
+                    var self = u.Id == Model.CurrentUserId;
+                    <tr data-id="@u.Id">
+                        <td>
+                            <div class="flex items-center gap-1.5">
+                                <span>@(string.IsNullOrEmpty(u.FullName) ? "-" : u.FullName)</span>
+                                @if (self)
+                                {
+                                    <span class="ant-tag" style="border-color:transparent">@Html.T("user.you")</span>
+                                }
+                            </div>
+                            <div class="text-xs text-[var(--text-2)]">@u.Email@(u.Phone != null ? " · " + u.Phone : "")</div>
+                        </td>
+                        <td>
+                            @* Changing the select posts the form at once (as the original Ajax page did);
+                               the Apply button is only shown when JavaScript is off. *@
+                            <form method="post" action="/admin/users/@u.Id/role" class="m-0 flex items-center gap-2">
+                                @Html.AntiForgeryToken()
+                                <input type="hidden" name="returnUrl" value="@returnUrl" />
+                                <select name="Role" class="ant-input ant-input-sm us-role" style="width:150px" aria-label="@Html.T("user.role")"
+                                        disabled="@self" title="@(self ? Html.T("user.cannotChangeOwnRole") : null)"
+                                        onchange="this.form.requestSubmit()">
+                                    @foreach (var r in roles)
+                                    {
+                                        <option value="@r" selected="@(u.Role == r)">@Html.T("user.role_" + r)</option>
+                                    }
+                                </select>
+                                @if (!self)
+                                {
+                                    <noscript><button type="submit" class="ant-btn ant-btn-sm">@Html.T("x.apply")</button></noscript>
+                                }
+                            </form>
+                        </td>
+                        <td>
+                            @* The switch is the submit button of a POST form (lock / unlock). *@
+                            <form method="post" action="/admin/users/@u.Id/active" class="m-0 flex items-center gap-2"
+                                  title="@(self && u.Active ? Html.T("user.cannotLockSelf") : null)">
+                                @Html.AntiForgeryToken()
+                                <input type="hidden" name="returnUrl" value="@returnUrl" />
+                                <input type="hidden" name="active" value="@(u.Active ? "false" : "true")" />
+                                <button type="submit" class="ant-switch ant-switch-sm @(u.Active ? "on" : "")" data-act="active"
+                                        role="switch" aria-checked="@(u.Active ? "true" : "false")"
+                                        aria-label="@Html.T(u.Active ? "x.lock" : "x.unlock") @u.Email"
+                                        disabled="@(self && u.Active)"><span class="ant-switch-dot"></span></button>
+                                <span class="@(u.Active ? "" : "text-[var(--text-2)]")">@Html.T(u.Active ? "user.statusActive" : "user.statusLocked")</span>
+                            </form>
+                        </td>
+                        <td>@u.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</td>
+                    </tr>
+                }
+            </tbody>
         </table>
     </div>
-    <div class="ant-pagination" id="us_pager"></div>
+    <partial name="_Pager" model="Model.Pager" />
 </div>
-
-<div class="ant-modal-mask" id="us_modal">
-    <div class="ant-modal" style="max-width:520px">
-        <div class="ant-modal-header">
-            <span class="ant-modal-title">@Html.T("user.createTitle")</span>
-            <button type="button" class="ant-modal-close" data-close="us_modal"><span class="anticon">@Html.Raw(Icons.Get("Close"))</span></button>
-        </div>
-        <div class="ant-modal-body">
-            <div class="ant-alert ant-alert-info">
-                <span class="ant-alert-icon anticon">@Html.Raw(Icons.Get("InfoCircleFilled"))</span>
-                <div class="flex-1">@Html.T("user.createScopeNote")</div>
-            </div>
-            <div class="ant-form-item mb-0">
-                <label class="ant-form-item-label required">@Html.T("user.email")</label>
-                <input id="us_f_email" class="ant-input" autocomplete="off" />
-                <div class="ant-form-item-explain" id="us_e_email" style="display:none"></div>
-            </div>
-            <div class="ant-form-item mb-0 mt-5">
-                <label class="ant-form-item-label required">@Html.T("user.fullName")</label>
-                <input id="us_f_name" class="ant-input" />
-                <div class="ant-form-item-explain" id="us_e_name" style="display:none"></div>
-            </div>
-            <div class="ant-form-item mb-0 mt-5">
-                <label class="ant-form-item-label required">@Html.T("user.password")</label>
-                <div class="ant-input-affix">
-                    <input id="us_f_pass" class="ant-input" type="password" autocomplete="new-password" />
-                    <span class="ant-input-suffix" id="us_pass_eye"><span class="anticon">@Html.Raw(Icons.Get("EyeInvisible"))</span></span>
-                </div>
-                <div class="ant-form-item-explain" id="us_e_password" style="display:none"></div>
-                <div class="mt-1 text-xs text-[var(--text-3)]">@Html.T("user.passwordHint")</div>
-            </div>
-            <div class="ant-form-item mb-0 mt-5">
-                <label class="ant-form-item-label required">@Html.T("user.role")</label>
-                <select id="us_f_role" class="ant-input">
-                    <option value="staff">@Html.T("user.role_staff")</option>
-                    <option value="admin">@Html.T("user.role_admin")</option>
-                </select>
-            </div>
-        </div>
-        <div class="ant-modal-footer">
-            <button type="button" class="ant-btn" data-close="us_modal">@Html.T("common.cancel")</button>
-            <button type="button" class="ant-btn ant-btn-primary" id="us_save">@Html.T("common.save")</button>
-        </div>
-    </div>
-</div>
-
-@section Scripts {
-    <script src="/js/users.js"></script>
+@if (ViewData["CreateForm"] is CreateUserViewModel createForm)
+{
+    <partial name="/Areas/Admin/Views/Users/_CreateModal.cshtml" model="createForm" />
 }

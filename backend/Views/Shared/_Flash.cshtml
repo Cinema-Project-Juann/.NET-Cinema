@@ -1,0 +1,19 @@
+@* TempData flash (Post/Redirect/Get). Values are i18n keys or plain text.
+   Shown as the same toast (#cp-messages) the Ajax pages use; the inline alert is
+   the fallback when JavaScript is off. *@
+@{
+    var flashes = new List<(string Type, string Text)>();
+    if (TempData[Cinema.Api.Controllers.Web.WebController.FlashSuccess] is string ok) flashes.Add(("success", Html.T(ok)));
+    if (TempData[Cinema.Api.Controllers.Web.WebController.FlashError] is string err) flashes.Add(("error", Html.T(err)));
+}
+@foreach (var (type, text) in flashes)
+{
+    <noscript>
+        <div class="ant-alert ant-alert-@type mb-4" role="@(type == "error" ? "alert" : "status")">
+            <span class="ant-alert-icon anticon">@Html.Raw(Icons.Get(type == "error" ? "CloseCircleFilled" : "CheckCircleFilled"))</span>
+            <div class="flex-1">@text</div>
+        </div>
+    </noscript>
+    @* JsonSerializer escapes <, > and & so the text cannot break out of the script. *@
+    <script>document.addEventListener('DOMContentLoaded', function () { CP.toast('@type', @Html.Raw(System.Text.Json.JsonSerializer.Serialize(text))); });</script>
+}
