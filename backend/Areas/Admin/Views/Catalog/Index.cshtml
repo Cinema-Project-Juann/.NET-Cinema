@@ -17,16 +17,16 @@
     </div>
     <div class="ant-tabs-content">
         <div class="@Pane("movies")" data-tab="movies">
-            @await Html.PartialAsync("_MoviesPane")
+            @await Html.PartialAsync("/Areas/Admin/Views/Catalog/_MoviesPane.cshtml")
         </div>
         <div class="@Pane("halls")" data-tab="halls">
-            @await Html.PartialAsync("_HallsPane")
+            @await Html.PartialAsync("/Areas/Admin/Views/Catalog/_HallsPane.cshtml")
         </div>
         <div class="@Pane("showtimes")" data-tab="showtimes">
-            @await Html.PartialAsync("_ShowtimesPane")
+            @await Html.PartialAsync("/Areas/Admin/Views/Catalog/_ShowtimesPane.cshtml")
         </div>
         <div class="@Pane("concessions")" data-tab="concessions">
-            @await Html.PartialAsync("_ConcessionsPane")
+            @await Html.PartialAsync("/Areas/Admin/Views/Catalog/_ConcessionsPane.cshtml")
         </div>
     </div>
 </div>

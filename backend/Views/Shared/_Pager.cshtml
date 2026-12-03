@@ -1,0 +1,42 @@
+@* Server-side pagination (same markup/classes as the JS CP.renderPagination). *@
+@model Cinema.Api.ViewModels.PagerModel
+@{
+    var cur = Model.Page;
+    var last = Math.Max(Model.TotalPages, 1);
+    var isEn = Context.Request.Cookies["cp.lang"] == "en";
+    var totalText = Html.T("common.totalItems").Replace("{{total}}", Model.Total.ToString("N0"));
+}
+<nav class="ant-pagination" aria-label="Pagination">
+    <span class="ant-pagination-total">@totalText</span>
+    @if (cur > 1)
+    {
+        <a class="ant-pagination-prev" href="@Model.UrlFor(cur - 1)" aria-label="Previous"><span class="anticon">@Html.Raw(Icons.Get("Left"))</span></a>
+    }
+    else
+    {
+        <span class="ant-pagination-prev disabled"><span class="anticon">@Html.Raw(Icons.Get("Left"))</span></span>
+    }
+    @for (var p = 1; p <= last; p++)
+    {
+        if (p == 1 || p == last || Math.Abs(p - cur) <= 2)
+        {
+            <a class="ant-pagination-item @(p == cur ? "active" : "")" href="@Model.UrlFor(p)" @(p == cur ? "aria-current=page" : "")>@p</a>
+        }
+    }
+    @if (cur < last)
+    {
+        <a class="ant-pagination-next" href="@Model.UrlFor(cur + 1)" aria-label="Next"><span class="anticon">@Html.Raw(Icons.Get("Right"))</span></a>
+    }
+    else
+    {
+        <span class="ant-pagination-next disabled"><span class="anticon">@Html.Raw(Icons.Get("Right"))</span></span>
+    }
+    <span class="ant-pagination-options">
+        <select class="ant-input" style="width:110px" aria-label="Page size" onchange="location.href=this.value">
+            @foreach (var s in Cinema.Api.ViewModels.PagerModel.PageSizes)
+            {
+                <option value="@Model.UrlFor(1, s)" selected="@(s == Model.PageSize)">@s / @(isEn ? "page" : "trang")</option>
+            }
+        </select>
+    </span>
+</nav>
