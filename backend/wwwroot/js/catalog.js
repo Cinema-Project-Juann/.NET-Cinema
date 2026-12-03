@@ -489,7 +489,8 @@
     async function load(p, ps) {
       if (p) page = p;
       if (ps) size = ps;
-      const q = new URLSearchParams({ page: String(page), page_size: String(size) });
+      // Nearest first, as in the React console; the API defaults to start_at DESC.
+      const q = new URLSearchParams({ page: String(page), page_size: String(size), sort: 'start_at', order: 'asc' });
       const mv = el.querySelector('#st_movie').value; if (mv) q.set('movie_id', mv);
       const hl = el.querySelector('#st_hall').value; if (hl) q.set('hall_id', hl);
       const stt = el.querySelector('#st_status').value; if (stt) q.set('status', stt);
