@@ -132,7 +132,7 @@ docker compose down
 - **React** (`frontend/`, JWT Bearer): toàn bộ mặt khách (public, booking realtime,
   account) + staff **counter/check-in** (không cần SEO, giữ nguyên).
 - Route React `/catalog /bookings /users /promotions /pricing-admin /monitoring`
-  redirect sang console Razor (`routes/ConsoleRedirect.tsx`); menu operator chỉ còn
+  redirect sang console Razor (`routes/StaffRedirect.tsx`); menu operator chỉ còn
   dashboard + counter.
 
 ## Đã xong / còn thiếu
