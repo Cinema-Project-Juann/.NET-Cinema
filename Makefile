@@ -1,9 +1,13 @@
-.PHONY: help run build test migrate migrate-up migrate-add docker-up docker-down clean format lint swag
+.PHONY: help run build test test-unit css db-dump migrate migrate-up migrate-add docker-up docker-down clean format lint swag
 
 help: ## Liet ke cac lenh co san
 	@echo "Lenh co san trong DotNet-Cinema:"
 	@echo "  make run          - Chay backend .NET tai port 5000"
 	@echo "  make build        - Build solution Cinema.sln"
+	@echo "  make test         - Chay unit + integration test (can PostgreSQL, dung DB <ten>_test)"
+	@echo "  make test-unit    - Chi chay unit test (khong can DB)"
+	@echo "  make css          - Build lai backend/wwwroot/css/site.css (Tailwind v4)"
+	@echo "  make db-dump      - Xuat database ra backend/database/cinema.sql"
 	@echo "  make format       - Format code C# theo chuan .editorconfig"
 	@echo "  make lint         - Kiem tra code style (verify no changes)"
 	@echo "  make swag         - Xuat file docs/swagger.json tu backend"
@@ -18,6 +22,18 @@ run: ## Chay backend .NET
 
 build: ## Build solution
 	dotnet build Cinema.sln
+
+test: ## Unit + integration test
+	dotnet test tests/Cinema.Api.Tests
+
+test-unit: ## Chi unit test
+	CINEMA_SKIP_DB_TESTS=1 dotnet test tests/Cinema.Api.Tests
+
+css: ## Build CSS cho Razor console
+	node scripts/build-razor-css.cjs
+
+db-dump: ## pg_dump DB cinema (container cinema-postgres)
+	docker exec cinema-postgres pg_dump -U postgres --no-owner --no-privileges cinema > backend/database/cinema.sql
 
 format: ## Format code C#
 	dotnet format Cinema.sln

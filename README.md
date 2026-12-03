@@ -1,16 +1,78 @@
-# Cinema .NET — hybrid MVC (Razor + Ajax) + RESTful, EF Core on Go schema
+# Cinema .NET — ASP.NET Core MVC + Web API (hybrid với React SPA), EF Core Code-First
 
 Port .NET 8 của backend Go (`D:\Code\Go\backend`), giữ nguyên React (`frontend/`, copy từ Go).
 
-## Kiến trúc (theo concept Laravel: web + api chung Models/Services)
+## Kiến trúc (web + api dùng chung Models/Services)
 
 - **RESTful JSON** `Controllers/Api/*` → `/api/v1/*`, envelope `{code,message,data,reason,details}`,
   JSON snake_case, tương thích token/front React cũ.
-- **MVC Razor** `Controllers/Web/*` + `Areas/Admin/*` → HTML shell, dữ liệu động gọi
-  chính `/api/v1/*` bằng `wwwroot/js/api.js` (fetch, không framework JS).
-- Chung: `Services/*` (nghiệp vụ), `Models/*` (entities), `Data/CinemaDbContext`.
-- **DB: schema do migration Go quản lý duy nhất** (`D:\Code\Go\backend\migrations/schema/*.up.sql`).
-  EF Core chỉ map, không `Migrate()/EnsureCreated()`.
+- **MVC Razor** `Controllers/Web/*` + `Areas/Admin/*` (console cho staff/admin):
+  - **MVC thuần (server-rendered)**: Phim (`MovieManagementController`) và Người dùng
+    (`UserManagementController`) — list + tìm kiếm + phân trang phía server, form strongly-typed
+    (`ViewModels/*`) với data annotations, `ModelState`, antiforgery, Post/Redirect/Get + TempData,
+    upload ảnh qua form. Login console (`AccountController`) cũng là form MVC. Dashboard có bảng
+    "suất sắp chiếu" truy vấn LINQ qua navigation properties.
+  - Các trang còn lại: view Razor + Ajax gọi chính `/api/v1/*` bằng `wwwroot/js/api.js`.
+- **React SPA** (`frontend/`): toàn bộ mặt khách hàng (xem phim, đặt vé, thanh toán, tài khoản).
+- Chung: `Services/*` (nghiệp vụ), `Models/*` (entities + navigation properties),
+  `Data/CinemaDbContext` (quan hệ/FK cấu hình trong `ConfigureRelationships`).
+
+## Database (EF Core Code-First)
+
+- Schema do **EF Core migrations** trong `backend/Migrations` quản lý:
+  `InitialCreate` → `AddEntityRelationships` (26 FK) → `RestoreColumnDefaults` →
+  `SeedSeatBasePrices`.
+- Khi khởi động, app tự `Migrate()` rồi, nếu DB trống, nạp dữ liệu demo từ
+  `backend/database/seed/*.sql` (trong một transaction). Lỗi migrate/seed ⇒ ghi log Critical và dừng
+  app (không chạy tiếp với DB hỏng).
+- Bản dump đầy đủ (schema + dữ liệu demo): `backend/database/cinema.sql`.
+  Khôi phục: `createdb cinema && psql -d cinema -f backend/database/cinema.sql` (psql ≥ 17.6).
+  Tạo lại dump: `make db-dump`.
+- Tạo migration mới: `make migrate-add name=TenMigration`.
+
+## Cấu hình & secrets
+
+Không có secret nào trong git: `appsettings.json` để trống connection string, JWT secrets và
+mock-payment secret. App **từ chối khởi động** nếu thiếu (`Common/StartupChecks.cs`;
+JWT secret tối thiểu 32 ký tự).
+
+- **Docker**: `cp .env.example .env` rồi điền giá trị thật (`.env` đã được gitignore).
+- **Chạy trên máy (Development)** — dùng `dotnet user-secrets`:
+
+  ```bash
+  cd backend
+  dotnet user-secrets set "ConnectionStrings:CinemaDb" "Host=localhost;Port=5433;Database=cinema;Username=postgres;Password=<mật khẩu>"
+  dotnet user-secrets set "Jwt:AccessSecret"  "<chuỗi ngẫu nhiên ≥ 32 ký tự>"
+  dotnet user-secrets set "Jwt:RefreshSecret" "<chuỗi ngẫu nhiên khác ≥ 32 ký tự>"
+  dotnet user-secrets set "Payment:MockSecret" "<chuỗi ngẫu nhiên>"
+  ```
+
+  Hoặc đặt biến môi trường `ConnectionStrings__CinemaDb`, `Jwt__AccessSecret`, ...
+
+## Bảo mật
+
+- Mật khẩu băm BCrypt; khóa đăng nhập 5 phút sau 5 lần sai (theo email + IP); rate limit cho
+  `/auth`, giữ ghế và API công khai.
+- **CSRF**: form MVC có antiforgery token (`[AutoValidateAntiforgeryToken]` trên `WebController`);
+  Ajax của console gửi header `X-CSRF-TOKEN` (lấy từ `<meta name="csrf-token">`);
+  `CookieApiCsrfMiddleware` chặn request ghi vào `/api` chỉ dựa vào cookie mà không có token (403
+  `csrf_failed`). React dùng JWT Bearer nên không bị ảnh hưởng. Logout là POST.
+- **Validation** hai lớp: data annotations trên DTO/ViewModel (lỗi trả về cùng envelope
+  `40001` + `details` theo tên field) và rule nghiệp vụ trong Services.
+- **Upload ảnh**: tối đa 5 MB, chỉ jpg/png/webp, kiểm tra magic bytes, tên file GUID
+  (`Common/MediaStorage.cs`). URL ảnh chỉ nhận http(s) hoặc `/media/...`.
+- Chống open redirect sau login (`Url.IsLocalUrl`); cookie HttpOnly + SameSite.
+- **Logging**: log một dòng có timestamp; ghi các sự kiện nghiệp vụ (đăng nhập/khóa, đặt/hủy
+  vé, thanh toán/IPN/hoàn tiền, thay đổi phim/người dùng, CSRF bị chặn), email được che
+  (`n***@domain`). Mọi API ghi còn được lưu vào bảng `audit_logs`.
+
+## Kiểm thử
+
+- `make test` (= `dotnet test tests/Cinema.Api.Tests`): 51 unit + 21 integration test. Integration
+  chạy toàn bộ app thật (`WebApplicationFactory`) trên DB riêng `<tên DB>_test`, không đụng DB dev.
+  `make test-unit` chỉ chạy unit test (không cần PostgreSQL).
+- E2E UI: `cd frontend && npx playwright test` (backend :5000 + Vite :5173).
+- Bảng test case (mục tiêu / input / kỳ vọng / thực tế / kết quả): [docs/TEST_CASES.md](docs/TEST_CASES.md).
 
 ## Auth hai mặt
 
@@ -22,9 +84,10 @@ Port .NET 8 của backend Go (`D:\Code\Go\backend`), giữ nguyên React (`front
 
 ## Chạy nhanh bằng Docker (Không cần cài .NET SDK hay Node.js)
 
-Chỉ cần 1 lệnh duy nhất để khởi động toàn bộ hệ thống (PostgreSQL tự động migrate & seed, .NET Backend, React Frontend):
+Khởi động toàn bộ hệ thống (PostgreSQL, .NET backend tự migrate & seed, React frontend):
 
 ```bash
+cp .env.example .env   # lần đầu: điền mật khẩu DB và các secret
 docker compose up -d --build
 ```
 
@@ -44,31 +107,28 @@ docker compose down
 1. Cài .NET 10 SDK + .NET 8 runtime (app target net8.0):
    `winget install Microsoft.DotNet.SDK.10`, `Microsoft.DotNet.Runtime.8`,
    `Microsoft.DotNet.AspNetCore.8`.
-2. Postgres riêng (tránh đụng DB khác):
-   `docker run -d --name cinema-postgres -e POSTGRES_PASSWORD=postgres -p 5433:5432 postgres:17-alpine`
-   `docker exec cinema-postgres psql -U postgres -c 'CREATE DATABASE cinema;'`
-3. Chạy migration + seed theo thứ tự vào DB `cinema`
-   (`backend/database/schema/*.up.sql` 000001→000012, rồi `backend/database/seed/` 010001→010006).
-4. `appsettings.json`: connection string port 5433, secrets ≥ 32 ký tự.
-5. `dotnet build Cinema.sln` (0 error) → `dotnet run --project backend --urls http://localhost:5000`.
-6. Smoke đã pass: login admin/staff/customer (seed `admin123/staff123/customer123`),
-   hold 2 ghế → pay mock → gateway IPN → confirmed + 2 vé + email outbox,
-   redeem ok / quét lại used, `/admin` redirect login, SSE token.
-7. React: `cd frontend && npm i && npm run dev` với `VITE_API_BASE_URL=http://localhost:5000/api/v1`.
+2. PostgreSQL: `docker compose up -d postgres` (cổng 5433, cần `.env`) hoặc PostgreSQL có sẵn.
+3. Đặt secrets bằng `dotnet user-secrets` (xem mục *Cấu hình & secrets*).
+4. `dotnet build Cinema.sln` → `ASPNETCORE_ENVIRONMENT=Development dotnet run --project backend --urls http://localhost:5000`
+   (user-secrets chỉ được nạp ở môi trường Development). Lần đầu app tự tạo schema + seed.
+5. Tài khoản demo: `admin@cinema.local / admin123`, `staff@cinema.local / staff123`,
+   `customer@cinema.local / customer123`.
+6. React: `cd frontend && npm i && npm run dev` với `VITE_API_BASE_URL=http://localhost:5000/api/v1`.
 
 ## Tailwind cho Razor
 
-- `tailwind.config.js` (content quét `*.cshtml` + `wwwroot/js`), `tools/tailwindcss.exe`
-  (standalone v3.4, không cần npm), `backend/wwwroot/css/input.css` → `site.css`.
-- Màu `brand`/`ink` + font lấy từ `frontend/src/theme/tokens.ts` — shell dark 1:1 bản gốc.
-- Sửa view xong chạy: `.\tools\tailwindcss.exe -c tailwind.config.js -i backend/wwwroot/css/input.css -o backend/wwwroot/css/site.css --minify`
-  (dev watch: thêm `-w`), rồi build lại (views compile lúc build).
+- `backend/wwwroot/css/input.css` (Tailwind **v4**, `@theme` lấy màu từ
+  `frontend/src/theme/tokens.ts`) → `backend/wwwroot/css/site.css`.
+- Sửa view xong chạy `make css` (= `node scripts/build-razor-css.cjs`, dùng compiler Tailwind v4
+  trong `frontend/node_modules`, cần `npm ci` ở `frontend/` một lần), rồi build lại (views compile
+  lúc build). `tools/tailwindcss.exe` là bản v3.4, không đọc được `input.css` v4.
 
 ## Ranh giới Razor / React (chốt)
 
 - **Razor SSR** (`Areas/Admin`, cookie `Web`): console operator — `/admin` dashboard,
-  `/admin/movies` (+ halls, showtimes, combos, bookings, users, promotions, pricing,
-  monitoring, reports về sau), `/account/login`, trang in vé/báo cáo.
+  `/admin/catalog` (phim — MVC thuần, `/admin/movies/create`, `/admin/movies/{id}/edit`;
+  phòng chiếu, suất chiếu, bắp nước), `/admin/users` (MVC thuần, `/admin/users/create`),
+  bookings, promotions, pricing, monitoring, `/account/login`.
 - **React** (`frontend/`, JWT Bearer): toàn bộ mặt khách (public, booking realtime,
   account) + staff **counter/check-in** (không cần SEO, giữ nguyên).
 - Route React `/catalog /bookings /users /promotions /pricing-admin /monitoring`
