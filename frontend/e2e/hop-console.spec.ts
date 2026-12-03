@@ -19,8 +19,8 @@ test('click console link end to end', async ({ page }) => {
   // Razor login (no cookie yet).
   await page.waitForURL('**/account/login**', { timeout: 15000 });
   await page.screenshot({ path: 'test-results/hop-razor-login.png' });
-  await page.fill('input[name="email"]', 'staff@cinema.local');
-  await page.fill('input[name="password"]', 'staff123');
+  await page.fill('#email', 'staff@cinema.local');
+  await page.fill('#password', 'staff123');
   await page.click('button[type="submit"]');
   await page.waitForURL('**/admin/counter', { timeout: 15000 });
   await page.waitForTimeout(2000);

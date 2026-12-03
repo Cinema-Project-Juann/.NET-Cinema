@@ -5,8 +5,8 @@ const stamp = Date.now();
 
 async function adminLogin(page: any) {
   await page.goto('http://localhost:5000/account/login');
-  await page.fill('input[name="email"]', 'admin@cinema.local');
-  await page.fill('input[name="password"]', 'admin123');
+  await page.fill('#email', 'admin@cinema.local');
+  await page.fill('#password', 'admin123');
   await page.click('button[type="submit"]');
   await page.waitForURL('**/admin**', { timeout: 15000 });
 }
@@ -29,29 +29,45 @@ test.afterEach(async ({ page }) => {
 test('users search + create + role toggle', async ({ page }) => {
   await adminLogin(page);
   await page.goto('http://localhost:5000/admin/users');
-  await expect(page.locator('#us_rows tr')).not.toHaveCount(0, { timeout: 15000 });
+  // Server-rendered MVC list: rows come in the HTML, search is a GET form.
+  await expect(page.locator('#us_rows tr[data-id]')).not.toHaveCount(0);
   // Search narrows to the admin row with the self guard.
   await page.fill('#us_search', 'admin@cinema.local');
   await page.press('#us_search', 'Enter');
-  await expect(page.locator('#us_rows tr[data-id]')).toHaveCount(1, { timeout: 15000 });
+  await page.waitForURL('**/admin/users?q=*');
+  await expect(page.locator('#us_rows tr[data-id]')).toHaveCount(1);
   await expect(page.locator('#us_rows .ant-tag', { hasText: 'Bạn' })).toBeVisible();
   await expect(page.locator('#us_rows select.us-role[disabled]')).toBeVisible();
-  await page.fill('#us_search', '');
-  await page.press('#us_search', 'Enter');
-  // Create + lock cycle on a unique account.
+  // Create in the modal: server-side validation re-opens it with field errors.
   const email = `raz${stamp}@test.local`;
   await page.click('#us_new');
-  await page.fill('#us_f_email', email);
-  await page.fill('#us_f_name', 'RAZ E2E');
-  await page.fill('#us_f_pass', 'secret123');
+  await expect(page.locator('#us_modal.open')).toBeVisible();
+  await page.fill('#Email', 'not-an-email');
+  await page.fill('#Password', '123');
+  await page.click('#us_save');
+  await expect(page.locator('#us_modal.open')).toBeVisible();
+  await expect(page.locator('[data-valmsg-for="Email"]')).toBeVisible();
+  await expect(page.locator('[data-valmsg-for="FullName"]')).toBeVisible();
+  await expect(page.locator('[data-valmsg-for="Password"]')).toBeVisible();
+  // Password eye toggle.
+  await page.fill('#Password', 'secret123');
+  await page.click('#us_pass_eye');
+  await expect(page.locator('#Password')).toHaveAttribute('type', 'text');
+  // Valid submit -> Post/Redirect/Get back to the list, toast as before.
+  await page.fill('#Email', email);
+  await page.fill('#FullName', 'RAZ E2E');
+  await page.selectOption('#Role', 'staff');
   await page.click('#us_save');
   await expect(page.locator('#cp-messages', { hasText: 'Đã tạo tài khoản' })).toBeVisible({ timeout: 15000 });
-  await page.fill('#us_search', email);
-  await page.press('#us_search', 'Enter');
   await expect(page.locator('#us_rows tr[data-id]')).toHaveCount(1, { timeout: 15000 });
-  // Role staff -> admin -> staff.
+  // Role staff -> admin: changing the select posts the form.
   await page.selectOption('#us_rows select.us-role', 'admin');
-  await expect(page.locator('#cp-messages', { hasText: 'Cập nhật thành công' })).toBeVisible({ timeout: 15000 });
+  await expect(page.locator('#cp-messages', { hasText: 'Đã đổi vai trò' })).toBeVisible({ timeout: 15000 });
+  await expect(page.locator('#us_rows select.us-role')).toHaveValue('admin');
+  // Lock with the switch.
+  await page.locator('#us_rows .ant-switch[data-act="active"]').click();
+  await expect(page.locator('#cp-messages', { hasText: 'Đã khóa tài khoản' })).toBeVisible({ timeout: 15000 });
+  await expect(page.locator('#us_rows .ant-switch[data-act="active"]')).not.toHaveClass(/\bon\b/);
 });
 
 test('bookings filters + detail drawer', async ({ page }) => {
@@ -182,8 +198,8 @@ test('monitoring audit + batch run', async ({ page }) => {
 
 test('counter dashboard + lookup + customers', async ({ page }) => {
   await page.goto('http://localhost:5000/account/login');
-  await page.fill('input[name="email"]', 'staff@cinema.local');
-  await page.fill('input[name="password"]', 'staff123');
+  await page.fill('#email', 'staff@cinema.local');
+  await page.fill('#password', 'staff123');
   await page.click('button[type="submit"]');
   await page.waitForURL('**/admin**', { timeout: 15000 });
   await page.goto('http://localhost:5000/admin/counter');

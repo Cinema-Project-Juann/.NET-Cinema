@@ -20,8 +20,8 @@ test('admin console 1:1 crawl', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(`${page.url()}: ${e.message.split('\n')[0]}`));
   await page.goto('http://localhost:5000/account/login');
-  await page.fill('input[name="email"]', 'admin@cinema.local');
-  await page.fill('input[name="password"]', 'admin123');
+  await page.fill('#email', 'admin@cinema.local');
+  await page.fill('#password', 'admin123');
   await page.click('button[type="submit"]');
   await page.waitForURL('**/admin', { timeout: 15_000 });
 

@@ -19,8 +19,8 @@ test('client to admin nav', async ({ page }) => {
     await link.first().click();
     // No Razor cookie yet -> login form, then lands on dest via returnUrl.
     await page.waitForURL('**/account/login**', { timeout: 15000 });
-    await page.fill('input[name="email"]', email);
-    await page.fill('input[name="password"]', pass);
+    await page.fill('#email', email);
+    await page.fill('#password', pass);
     await page.click('button[type="submit"]');
     await page.waitForURL(`**${dest.replace('http://localhost:5000', '')}*`, { timeout: 15000 });
     await page.context().clearCookies();
